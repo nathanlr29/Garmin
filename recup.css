@@ -114,3 +114,13 @@ html.night .chip[aria-pressed="true"]{background:var(--ink);border-color:var(--i
 .fwk td{padding:5px 6px;border-bottom:1px solid var(--line);font-family:var(--font-num);font-size:15px}
 .fwk td:first-child{font-family:inherit;font-size:14px}
 .fwk tr.lo td:first-child{box-shadow:inset 3px 0 var(--amber)}
+.fatc summary{display:block;cursor:pointer;list-style:none;position:relative;padding-right:24px}
+.fatc summary::-webkit-details-marker{display:none}
+.fatc summary::after{content:"";position:absolute;right:4px;top:6px;width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg)}
+.fatc details[open] summary::after{transform:rotate(-135deg);top:10px}
+.fatc summary h2{margin-bottom:4px}
+.fsum{display:block;font-size:14px;line-height:1.45;color:var(--muted)}
+.fsum b{color:var(--ink)}
+.fatc details.alert .fsum b{color:var(--amber)}
+.fatc details[open] .fsum{display:none}
+.fatc details[open] summary{margin-bottom:8px}
