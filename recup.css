@@ -104,3 +104,13 @@ html.night .chip[aria-pressed="true"]{background:var(--ink);border-color:var(--i
 .btips{margin:0;padding-left:18px;font-size:14px;line-height:1.5}
 .btips li{margin:4px 0}
 .bsrc{font-size:11.5px;color:var(--muted);white-space:nowrap}
+
+/* ------------------------------------------------------------------ D'où vient ta fatigue ? */
+.bign.b4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:620px){.bign.b4{grid-template-columns:repeat(2,minmax(0,1fr))}.bign.b4>div:nth-child(3){border-left:0}.bign.b4>div:nth-child(n+3){border-top:1px solid var(--line)}}
+.rsub{margin:0 0 8px;font-size:14px;line-height:1.5}
+.fwk{width:100%;max-width:680px;border-collapse:collapse;font-size:14px;margin:2px 0 6px}
+.fwk th{font-weight:400;color:var(--muted);font-size:12px;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+.fwk td{padding:5px 6px;border-bottom:1px solid var(--line);font-family:var(--font-num);font-size:15px}
+.fwk td:first-child{font-family:inherit;font-size:14px}
+.fwk tr.lo td:first-child{box-shadow:inset 3px 0 var(--amber)}

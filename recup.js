@@ -61,6 +61,10 @@ function renderRecup() {
   <div class="grid">
     <section class="card span12"><div class="mnav"><span class="navn"><button id="rMPrev" aria-label="Jour précédent">‹</button><input type="date" id="rDate" aria-label="Choisir un jour"><button id="rMNext" aria-label="Jour suivant">›</button></span><button class="linkbtn" id="rToday">Dernier jour</button></div><div class="morning" id="rMorning"></div></section>
     <section class="card span12"><h2>Moniteur santé <small>ta nuit comparée à ta normale</small></h2><p class="rans" id="rHmAns"></p><div class="cmp hmon" id="rHm"></div></section>
+    <section class="card span12"><h2>D'où vient ta fatigue ? <small id="rFatInfo"></small></h2><p class="rans" id="rFatAns"></p><div class="bign b4" id="rFatN"></div>
+      <h3 class="bigh">Ce que te coûte chaque sport</h3><p class="rsub" id="rFatSport"></p><div class="bign b4" id="rFatSportN"></div>
+      <h3 class="bigh">Ta semaine type</h3><p class="rsub" id="rFatWeek"></p><div id="rFatTab"></div>
+      <h3 class="bigh">Ce que ça change</h3><div id="rFatTips"></div><div class="meth" id="rFatMeth"></div></section>
     <section class="card span8"><h2>La nuit <span class="navn"><button id="rPrev" aria-label="Nuit précédente">‹</button><span id="rNightLbl"></span><button id="rNext" aria-label="Nuit suivante">›</button></span></h2><p class="rans" id="rNightAns"></p><div id="rHyp"></div><div id="rStages"></div></section>
     <section class="card span4"><h2>Contexte de la nuit</h2><p class="rans" id="rCtxAns"></p><div class="ctx" id="rCtx"></div></section>
     <section class="card span6"><h2>Cœur pendant la nuit <small id="rHrInfo"></small></h2><p class="rans" id="rHrAns"></p><div id="rHr"></div><div class="note" id="rHrNote"></div></section>
@@ -88,13 +92,13 @@ function renderRecup() {
   $("rShuffle").onclick = () => { RC.factSeed++; renderFacts(); };
   const P = inPeriod();
   selectDay(RC.sel);
-  renderSleep(P); renderReg(P); renderRhr(P); renderWeight(P); renderHrvTrend(P); renderBig(); renderResp(P); renderCmp(); renderFacts();
+  renderSleep(P); renderReg(P); renderRhr(P); renderWeight(P); renderHrvTrend(P); renderFatigue(); renderBig(); renderResp(P); renderCmp(); renderFacts();
   // l'entraîneur (IA, à la demande) lit la nuit choisie et les tendances affichées
   if (window.IA) IA.mount($("rMorning").parentElement, { kind: "recup", title: "Lecture de l'entraîneur", button: "Que disent ma nuit et ma récup ?",
     about: () => { const d = RC.pick[RC.sel]; if (!d) return ""; const r = IA.rel(d.d);
       return /^aujourd/.test(r) ? `Bilan de récupération de ce matin : réveil ${r}.` : `Bilan de récupération d'un matin passé : réveil ${r}. Ce n'est pas ce matin : Nathan relit ce jour-là.`; },
     extra: () => { const d = RC.pick[RC.sel]; return d ? IA.morningExtra(d.d) : ""; },
-    ctx: () => IA.textOf(["#rMorning", "#rHmAns", "#rHm", "#rNightAns", "#rCtxAns", "#rHrAns", "#rHrvAns", "#rRegAns", "#rRhrAns", "#rKgAns", "#rHrvTAns", "#rBigAns", "#rBigSleep", "#rBigAhead", "#rRespAns", "#rCmpAns"]) });
+    ctx: () => IA.textOf(["#rMorning", "#rHmAns", "#rHm", "#rFatAns", "#rFatSport", "#rFatWeek", "#rNightAns", "#rCtxAns", "#rHrAns", "#rHrvAns", "#rRegAns", "#rRhrAns", "#rKgAns", "#rHrvTAns", "#rBigAns", "#rBigSleep", "#rBigAhead", "#rRespAns", "#rCmpAns"]) });
 }
 function selectDay(i) {
   if (!RC.pick.length) return;
@@ -886,6 +890,163 @@ function renderHealth() {
   }).join("");
 }
 
+// ------------------------------------------------------------------ D'où vient ta fatigue ? (demande de Nathan du 28/11/2026)
+// Croise la charge (fraîcheur, fatigue des 4 jours) et le corps (VFC moyenne 7 nuits contre la zone Garmin, cœur au repos,
+// respiration, sommeil des 7 dernières nuits contre les 30 d'avant) : la fatigue vient-elle de l'entraînement ou d'ailleurs ?
+// Puis ce que te coûte chaque sport (VFC de la nuit suivante à charge comparable) et ta semaine type (8 semaines).
+const FAT = { n: 7, base: 30, minBase: 14, loaded: -10, ratioHi: 1.8, rhrHi: 2, slShort: 30, stressHi: 5, gap: 3, back: 21, warm: 120,
+  sport: { lo: 20, hi: 100, both: 150, min: 8, gap: 3, other: 5 }, weeks: 8, shift: 90, wkMin: 3 };
+const DOW = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const tsbWord = v => v > 5 ? "frais" : v > -10 ? "équilibré" : v > -25 ? "chargé" : "très chargé";   // seuils du Plan et de la Synthèse
+const relHrv = (days, i) => {   // VFC de la nuit i contre la moyenne des 30 nuits d'avant, en %
+  const d = days[i]; if (!d || d.hrv == null) return null;
+  const b = days.slice(Math.max(0, i - FAT.base), i).map(x => x.hrv).filter(v => v != null);
+  return b.length >= FAT.minBase ? (d.hrv / avg(b) - 1) * 100 : null;
+};
+// périodes où la moyenne 7 nuits est sous la zone Garmin ; deux périodes séparées de 3 jours dans la zone au plus n'en font qu'une
+function lowSpells(days, tsbOf) {
+  const V = days.filter(d => d.hrv7 != null && d.hrvLo != null), out = []; let c = null, gap = 0;
+  V.forEach(d => {
+    if (d.hrv7 < d.hrvLo) { if (c && gap <= FAT.gap) { c.e = d; c.below++; } else { c = { s: d, e: d, below: 1 }; out.push(c); } gap = 0; }
+    else gap++;
+  });
+  out.forEach(c => { c.len = Math.round((c.e.dt - c.s.dt) / 864e5) + 1;
+    const T = tsbOf ? V.filter(d => d.d >= c.s.d && d.d <= c.e.d).map(d => tsbOf(d.d)).filter(v => v != null) : [];
+    c.tsb = T.length ? Math.round(avg(T)) : null; });
+  const lastV = V[V.length - 1], cur = out.length && out[out.length - 1].e === lastV ? out[out.length - 1] : null;
+  const past = out.filter(c => c !== cur), rank = cur ? out.filter(c => c.below > cur.below).length + 1 : null;
+  return { list: out, cur, past, rank };
+}
+function fatigueNow(days, acts, today = new Date()) {
+  const ch = window.Charge; if (!ch || !days.length) return null;
+  const t0 = ch.ymd(today), N = days.filter(d => d.d <= t0), t = hrvTrend(N); if (!t) return null;
+  const last = N.slice(-FAT.n), prev = N.slice(-FAT.n - FAT.base, -FAT.n);
+  const vals = (A, f) => A.map(f).filter(v => v != null), cmp = (f, med) => { const p = vals(prev, f), l = vals(last, f);
+    return p.length >= FAT.minBase && l.length >= 4 ? { now: avg(l), ref: med ? medOf(p) : avg(p) } : null; };
+  const rhr = cmp(rhrOf), sl = cmp(d => d.sl ? d.sl / 60 : null, true), st = cmp(d => d.stress ?? null);
+  const respN = last.filter(d => { const r = respOf(d) != null ? respAt(days, days.indexOf(d)) : null; return r && (r.level === "watch" || r.level === "alert"); }).length;
+  const loads = ch.dayLoads(acts), S = ch.series(loads, today, 400), fp = ch.fatiguePart(today, acts);
+  const first = (acts || []).reduce((m, a) => a.d && a.d < m ? a.d : m, "9999"), warm = first < "9999" ? keyAdd(first.slice(0, 10), FAT.warm) : "9999";
+  const tsbMap = new Map(S.days.filter(x => x.d >= warm).map(x => [x.d, x.tsb]));
+  const past = S.days[S.days.length - 1 - FAT.back], ctlPct = past && past.d >= warm && past.ctl > 0 ? (S.ctl / past.ctl - 1) * 100 : null;
+  const loaded = S.tsb <= FAT.loaded || !!(fp && fp.ratio >= FAT.ratioHi);
+  const hrvLow = t.zone === "below", rhrUp = !!rhr && rhr.now - rhr.ref >= FAT.rhrHi, respUp = respN >= 2;
+  const body = hrvLow || (rhrUp && respUp);
+  return { k: body ? (loaded ? "training" : "elsewhere") : loaded ? "absorb" : "fresh", t, rhr, sl, st, respN, rhrUp, respUp, hrvLow,
+    tsb: S.tsb, ctl: S.ctl, ctlPct, fp, loaded, spell: lowSpells(N, k => tsbMap.has(k) ? tsbMap.get(k) : null), N: N.length };
+}
+const sgn = (v, d = 0) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf(Math.abs(v), d)}`;
+function spellLine(sp) {
+  const c = sp && sp.cur; if (!c || c.below < FAT.wkMin) return "";
+  const others = sp.past.filter(x => x.below >= FAT.wkMin), loadedO = others.filter(x => x.tsb != null && x.tsb <= FAT.loaded);
+  let s = ` Elle y est ${c.len > c.below ? `${c.below} jours sur les ${c.len} derniers` : `depuis ${c.below} jours`}, depuis le ${c.s.dt.getDate()} ${MONTHS[c.s.dt.getMonth()]}`;
+  s += sp.rank === 1 ? " : ta plus longue période sous la zone de l'année" : sp.rank === 2 ? " : ta 2e plus longue période sous la zone de l'année" : "";
+  if (c.tsb != null && c.tsb > FAT.loaded && loadedO.length && loadedO.length === others.filter(x => x.tsb != null).length)
+    s += `, et la seule à charge basse (les autres venaient avec une fraîcheur de ${sgn(Math.round(avg(loadedO.map(x => x.tsb))))})`;
+  return s + ".";
+}
+function fatigueAnswer(F) {
+  if (!F) return "Pas encore assez de nuits avec VFC pour lire ta fatigue.";
+  const t = F.t, z = `${t.lo}–${t.up} ms`, fr = `ta fraîcheur est à <b>${sgn(Math.round(F.tsb))}</b> (${tsbWord(F.tsb)})`;
+  const drop = F.ctlPct != null && F.ctlPct <= -5 ? `, ton niveau d'entraînement a baissé de ${Math.round(-F.ctlPct)} % en 3 semaines` : "";
+  const hrv = `ta VFC moyenne est <b>sous ta zone normale</b> (${t.v} ms, zone ${z})`;
+  const rhrTxt = F.rhr ? `cœur au repos ${F.rhrUp ? "en hausse" : "normal"} (${sgn(F.rhr.now - F.rhr.ref, 1)} bpm)` : "";
+  const resp = F.respUp ? `respiration de nuit plus rapide ${F.respN} nuits sur 7` : "respiration normale";
+  if (F.k === "elsewhere") {
+    let s = `<b>Ta fatigue ne vient pas de ta charge d'entraînement</b> : ${fr}${drop}, mais ${hrv}.${spellLine(F.spell)}`;
+    s += F.rhrUp && F.respUp ? ` Avec le ${rhrTxt} et une ${resp}, c'est le profil d'un virus qui couve : repos complet un jour ou deux.`
+      : ` ${cap([rhrTxt, resp].filter(Boolean).join(" et "))} : rien qui ressemble à un virus pour l'instant. Cherche ce que la charge ne compte pas (voir plus bas).`;
+    return s;
+  }
+  if (F.k === "training") return `<b>Fatigue d'entraînement</b> : ${fr} et ${hrv}.${spellLine(F.spell)} C'est le contrecoup attendu de tes dernières séances : 2 à 3 jours faciles et elle doit remonter.`;
+  if (F.k === "absorb") return `<b>Ta charge est haute mais ton corps suit</b> : ${fr}, ta VFC reste dans ta zone (${t.v} ms, zone ${z}), ${rhrTxt || resp}. Tu encaisses bien : garde le plan.`;
+  return `<b>Pas de fatigue en vue</b> : ${fr}, ta VFC est ${t.zone === "above" ? "au-dessus de" : "dans"} ta zone (${t.v} ms, zone ${z})${rhrTxt ? `, ${rhrTxt}` : ""}. C'est le moment des séances dures.`;
+}
+// VFC de la nuit suivante selon ce que tu as fait la veille, à charge comparable (20 à 100) : vélo seul, course seule, les deux
+function sportCost(days, acts) {
+  const ch = window.Charge; if (!ch) return null;
+  const by = ch.dayLoadsBySport(acts), L = FAT.sport, G = { rest: [], bike: [], run: [], both: [], bikeBig: [] };
+  days.forEach((d, i) => {
+    const rel = relHrv(days, i); if (rel == null) return;
+    const b = by[keyAdd(d.d, -1)] || { bike: 0, run: 0, strength: 0, other: 0 }, tot = b.bike + b.run + b.strength + b.other, r = { rel, load: tot };
+    if (tot < L.lo) G.rest.push(r);
+    else if (b.bike >= L.lo && b.run < L.other && tot <= L.hi) G.bike.push(r);
+    else if (b.run >= L.lo && b.bike < L.other && tot <= L.hi) G.run.push(r);
+    else if (b.run >= L.lo && b.bike >= L.lo && tot <= L.both) G.both.push(r);
+    if (b.bike >= L.lo && b.run < L.other && tot > L.hi * .7 && tot <= L.both) G.bikeBig.push(r);   // vélo seul à la charge d'une journée course + vélo
+  });
+  const out = {}; for (const [k, A] of Object.entries(G)) out[k] = { n: A.length, dev: A.length ? avg(A.map(r => r.rel)) : null, load: A.length ? Math.round(avg(A.map(r => r.load))) : null };
+  const w = welch(G.bike, G.run, r => r.rel), wb = welch(G.bikeBig, G.both, r => r.rel);
+  const bothOk = out.both.n >= L.min && out.bikeBig.n >= L.min;
+  return { g: out, ok: out.bike.n >= L.min && out.run.n >= L.min, gap: out.bike.dev != null && out.run.dev != null ? out.bike.dev - out.run.dev : null, t: w ? w.t : 0,
+    bothGap: bothOk ? out.bikeBig.dev - out.both.dev : null, tBoth: wb ? wb.t : 0 };
+}
+const pct1 = v => v == null ? "–" : `${sgn(v, Math.abs(v) < 10 ? 1 : 0)} %`;
+function sportLine(C) {
+  if (!C || !C.ok) return "Pas encore assez de nuits après une course seule et après du vélo seul pour comparer ce qu'ils te coûtent.";
+  const g = C.g, L = FAT.sport, sure = Math.abs(C.t) >= 2 ? "" : ` L'écart reste à confirmer (${g.run.n} nuits après une course, ${g.bike.n} après du vélo).`;
+  const both = C.bothGap == null ? "" : C.bothGap >= L.gap ? ` <b>Ce qui te coûte, c'est course et vélo le même jour</b> : ${pct1(g.both.dev)} la nuit suivante (charge moyenne ${g.both.load}), contre ${pct1(g.bikeBig.dev)} après du vélo seul à la même charge (${g.bikeBig.load})${Math.abs(C.tBoth) >= 2 ? "" : ", écart à confirmer"}.`
+    : ` Course et vélo le même jour : ${pct1(g.both.dev)} (charge moyenne ${g.both.load}), comme du vélo seul à la même charge (${pct1(g.bikeBig.dev)}).`;
+  if (C.gap >= L.gap) return `<b>À charge comparable, une course te coûte plus qu'une séance de vélo</b> : la nuit suivante, ta VFC est à ${pct1(g.run.dev)} de ta normale après une course (charge moyenne ${g.run.load}), ${pct1(g.bike.dev)} après du vélo (${g.bike.load}). La charge calculée à l'allure seuil sous-estime ce que la course te demande.${both}${sure}`;
+  if (C.gap <= -L.gap) return `<b>À charge comparable, le vélo te coûte plus que la course</b> : la nuit suivante, ta VFC est à ${pct1(g.bike.dev)} de ta normale après du vélo (charge moyenne ${g.bike.load}), ${pct1(g.run.dev)} après une course (${g.run.load}).${both}${sure}`;
+  return `<b>Course et vélo te coûtent autant</b> à charge comparable : ${pct1(g.run.dev)} la nuit après une course (charge moyenne ${g.run.load}), ${pct1(g.bike.dev)} après du vélo (${g.bike.load}).${both}`;
+}
+// ta semaine type sur les 8 dernières semaines : charge du jour, lever, sommeil et VFC au réveil (nuit qui finit ce matin-là), par jour de la semaine
+function weekProfile(days, acts, today = new Date()) {
+  const ch = window.Charge; if (!ch) return null;
+  const loads = ch.dayLoads(acts), t0 = ch.ymd(today), from = keyAdd(t0, -FAT.weeks * 7), R = Array.from({ length: 7 }, (_, w) => ({ w, hrv: [], sl: [], wake: [], load: [] }));
+  days.forEach((d, i) => { if (d.d <= from || d.d > t0) return; const r = R[d.dt.getDay()], h = relHrv(days, i);
+    if (h != null) r.hrv.push(h); if (d.sl) r.sl.push(d.sl / 60); if (d.wakeDt) r.wake.push(dayMin(d.wakeDt)); if (d.d < t0) r.load.push(loads[d.d] || 0); });
+  const rows = [1, 2, 3, 4, 5, 6, 0].map(w => { const r = R[w]; return { w, n: r.hrv.length, hrv: r.hrv.length >= FAT.wkMin ? avg(r.hrv) : null, sl: r.sl.length >= FAT.wkMin ? medOf(r.sl) : null,
+    wake: r.wake.length >= FAT.wkMin ? medOf(r.wake) : null, load: r.load.length >= FAT.wkMin ? Math.round(avg(r.load)) : null }; });
+  const H = rows.filter(r => r.hrv != null).sort((a, b) => a.hrv - b.hrv); if (H.length < 5) return null;
+  const all = k => days.filter(d => d.d > from && d.d <= t0 && d.wakeDt && (k ? [0, 6] : [1, 2, 3, 4, 5]).includes(d.dt.getDay())).map(d => dayMin(d.wakeDt));
+  const wk = medOf(all(false)), we = medOf(all(true));
+  const low = H.slice(0, H[1].hrv <= -3 ? 2 : 1), lowSet = new Set(low.map(r => (r.w + 6) % 7));   // la veille des deux matins les plus bas
+  const before = rows.filter(r => r.load != null && lowSet.has(r.w)).map(r => r.load), other = rows.filter(r => r.load != null && !lowSet.has(r.w)).map(r => r.load);
+  return { rows, low, high: H[H.length - 1], wk, we, shift: wk != null && we != null ? we - wk : null,
+    loadBefore: before.length ? Math.round(avg(before)) : null, loadOther: other.length ? Math.round(avg(other)) : null };
+}
+const hhmm = m => `${Math.floor(m / 60)} h ${pad(Math.round(m % 60))}`;
+function weekLine(W) {
+  if (!W) return "Pas encore assez de matins avec VFC sur 8 semaines pour lire ta semaine type.";
+  const [a, b] = W.low;
+  let s = `Sur 8 semaines, ta VFC au réveil est la plus basse le <b>${DOW[a.w]}</b> (${pct1(a.hrv)} de ta normale)${b ? ` et le ${DOW[b.w]} (${pct1(b.hrv)})` : ""}, la plus haute le ${DOW[W.high.w]} (${pct1(W.high.hrv)}).`;
+  if (W.loadBefore != null && W.loadOther != null && W.loadBefore >= W.loadOther * 1.2) s += ` La veille de ${b ? "ces deux matins" : "ce matin-là"}, ta charge moyenne est de ${W.loadBefore}, contre ${W.loadOther} les autres jours.`;
+  if (W.shift != null) s += ` Tu te lèves vers ${hhmm(W.wk)} en semaine et ${hhmm(W.we)} le week-end${W.shift >= 30 ? ` : ${hmin(W.shift)} de décalage` : ""}.`;
+  return s;
+}
+function fatigueTips(F, C, W) {
+  const T = [], low = F && F.hrvLow;
+  if (low) T.push(`<b>Séance dure seulement un matin où ta VFC de la nuit est dans ta zone</b> (${F.t.lo} ms et plus) ; les autres jours, footing ou vélo en zone 2. C'est la règle des plans guidés par la VFC, qui font progresser au moins autant qu'un plan fixe avec moins de jours durs. <span class="bsrc">études</span>`);
+  if (C && C.bothGap != null && C.bothGap >= FAT.sport.gap)
+    T.push(`<b>${low ? "Tant qu'elle est sous ta zone, pas" : "Évite"} de course et vélo le même jour</b> : à charge égale, c'est ta journée la plus coûteuse (${pct1(C.g.both.dev)} la nuit suivante, ${pct1(C.g.bikeBig.dev)} après du vélo seul). Fais-les un jour sur deux plutôt que le même jour. <span class="bsrc">tes données</span>`);
+  else if (C && C.ok && C.gap >= FAT.sport.gap) T.push(`<b>Compte une course comme une séance plus dure que sa charge</b>, surtout en reprise : place-la loin de ta séance clé vélo. <span class="bsrc">tes données</span>`);
+  if (F && F.k === "elsewhere") T.push(`<b>Regarde ce que la charge ne voit pas</b> : semaine de travail, alcool, repas tardif, écran tard, début de rhume.${F.st ? ` Ton stress Garmin de la journée est à ${Math.round(F.st.now)} contre ${Math.round(F.st.ref)} d'habitude${F.st.now - F.st.ref >= FAT.stressHi ? " : il monte, c'est une piste" : " : il ne l'explique pas"}.` : ""} <span class="bsrc">tes données</span>`);
+  if (W && W.shift != null && W.shift >= FAT.shift) T.push(`<b>Garde un lever à moins d'une heure de ton heure de semaine le week-end</b> (${hhmm(W.wk)} en semaine, ${hhmm(W.we)} le week-end) : au-delà, le lundi ressemble à un petit décalage horaire. Pour dormir plus, couche-toi plus tôt plutôt que de te lever plus tard. <span class="bsrc">repère général</span>`);
+  if (low) T.push(`<b>Si dans 7 jours elle n'est pas revenue dans ta zone, ou si ton cœur au repos monte de 3 bpm</b> : 3 jours sans intensité ni course, puis on regarde. <span class="bsrc">repère général</span>`);
+  return T.length ? `<ul class="btips">${T.map(t => `<li>${t}</li>`).join("")}</ul>` : "";
+}
+function renderFatigue() {
+  const acts = (typeof S !== "undefined" && S.all) || [], F = fatigueNow(RC.days, acts), C = sportCost(RC.days, acts), W = weekProfile(RC.days, acts);
+  $("rFatAns").innerHTML = fatigueAnswer(F);
+  $("rFatInfo").textContent = F ? `${FAT.n} dernières nuits contre les ${FAT.base} d'avant` : "";
+  const cell = (l, v, cls, sub) => `<div><small>${l}</small><span class="dpill ${cls}">${v}</span><small>${sub}</small></div>`;
+  $("rFatN").innerHTML = !F ? "" : [
+    cell("fraîcheur", sgn(Math.round(F.tsb)), F.loaded ? "warn" : F.tsb > 5 ? "good" : "", tsbWord(F.tsb)),
+    cell("VFC 7 nuits", `${F.t.v} ms`, F.hrvLow ? "warn" : "good", `zone ${F.t.lo}–${F.t.up}`),
+    F.rhr ? cell("cœur au repos", `${sgn(F.rhr.now - F.rhr.ref, 1)} bpm`, F.rhrUp ? "warn" : "", `${nf(F.rhr.now, 0)} contre ${nf(F.rhr.ref, 0)}`) : "",
+    F.sl ? cell("sommeil", `${sgn(Math.round(F.sl.now - F.sl.ref))} min`, F.sl.now - F.sl.ref <= -FAT.slShort ? "warn" : "", `${hm(F.sl.now)} par nuit`) : ""].join("");
+  $("rFatSport").innerHTML = sportLine(C);
+  $("rFatSportN").innerHTML = C && C.ok ? [["rest", "repos la veille"], ["bike", "vélo seul"], ["run", "course seule"], ["both", "course + vélo le même jour"]].filter(([k]) => C.g[k].n >= FAT.sport.min)
+    .map(([k, l]) => cell(l, pct1(C.g[k].dev), C.g[k].dev <= -5 ? "warn" : C.g[k].dev >= 3 ? "good" : "", `${C.g[k].n} nuits${k === "rest" ? "" : ` · charge ${C.g[k].load}`}`)).join("") : "";
+  $("rFatWeek").innerHTML = weekLine(W);
+  $("rFatTab").innerHTML = !W ? "" : `<table class="fwk"><thead><tr><th>jour</th><th>charge</th><th>lever</th><th>sommeil</th><th>VFC au réveil</th></tr></thead><tbody>${W.rows.map(r =>
+    `<tr${W.low.some(x => x.w === r.w) ? ` class="lo"` : ""}><td>${DOW[r.w].slice(0, 3)}.</td><td>${r.load ?? "–"}</td><td>${r.wake != null ? clock(new Date(2000, 0, 1, 0, r.wake)) : "–"}</td><td>${r.sl != null ? hm(r.sl) : "–"}</td><td><span class="dpill ${r.hrv != null && r.hrv <= -5 ? "warn" : r.hrv != null && r.hrv >= 3 ? "good" : ""}">${pct1(r.hrv)}</span></td></tr>`).join("")}</tbody></table>`;
+  $("rFatTips").innerHTML = fatigueTips(F, C, W);
+  $("rFatMeth").innerHTML = `<span>VFC de chaque nuit contre ta moyenne des 30 nuits d'avant · charge comparable : 20 à 100 la veille · zone normale : Garmin</span><span>${C ? `n = ${Object.values(C.g).reduce((s, g) => s + g.n, 0)} nuits` : ""}</span>`;
+}
+
 // ------------------------------------------------------------------ Comparaisons
 const CMP = { min: 6, t: 2, pts: 2, mins: 15, max: 5, loadTss: 100, lateBedMin: 45, shortNightH: 6.5, stress: 35 };
 const median = a => { const v = a.slice().sort((x, y) => x - y), k = v.length >> 1; return v.length ? (v.length % 2 ? v[k] : (v[k - 1] + v[k]) / 2) : null; };
@@ -972,7 +1133,7 @@ async function ensure(target, after) {
   if (!RC.data) { RC.data = RC.env.plain; prep(); }
   return true;
 }
-window.Recup = { ensure, recoScore, scoreColor, _: { REC, RESP, RESP_WHY, SRI, HM, sriAt, sriAnswer, sleepTarget, targetLine, healthAt, healthAnswer, recovLeft, hrvTrend, hrvTrendAnswer, lowCause, lowNightsLine, LOWC, BIG, reactions, bigPredict, bigAnswer, bigSleepLine, lastBigLine, bedTarget, muscuMornings, nextBig, aheadHtml, nightAnswer, respAt, respTrend, respAnswer, WT, weightSeries, syncWeight, weightTrend, weightAnswer }, tonight, get data() { return RC.data; }, get days() { return RC.days; }, open: openRecup, hm, clock };
+window.Recup = { ensure, recoScore, scoreColor, _: { REC, RESP, RESP_WHY, SRI, HM, sriAt, sriAnswer, sleepTarget, targetLine, healthAt, healthAnswer, recovLeft, hrvTrend, hrvTrendAnswer, lowCause, lowNightsLine, LOWC, BIG, reactions, bigPredict, bigAnswer, bigSleepLine, lastBigLine, bedTarget, muscuMornings, nextBig, aheadHtml, nightAnswer, respAt, respTrend, respAnswer, WT, weightSeries, syncWeight, weightTrend, weightAnswer, FAT, fatigueNow, fatigueAnswer, lowSpells, spellLine, sportCost, sportLine, weekProfile, weekLine, fatigueTips }, tonight, get data() { return RC.data; }, get days() { return RC.days; }, open: openRecup, hm, clock };
 
 // ------------------------------------------------------------------ Démarrage
 document.addEventListener("velo:loaded", () => { if (Nav.curTab() !== "recup") return; $("title").textContent = "Ma récupération"; if (RC.data) renderRecup(); });

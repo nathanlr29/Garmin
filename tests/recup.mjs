@@ -244,4 +244,64 @@ const ride = (d, mt, w) => ({ id: d, d: d + "T18:00:00", t: "VirtualRide", m: 30
   assert.match(R.aheadHtml(r, null, null), /Aucune grosse journée/);
   assert.equal(R.muscuMornings(D, acts), null, "sans muscu : rien");
 }
+// ------------------------------------------------------------------ 9) D'où vient ta fatigue ? (28/11/2026)
+{
+  // 200 jours : VFC 100 (zone 90-115), cœur 45, 7 h 30 ; vélo 1 h à 70 % chaque mardi et jeudi, course 40 min le samedi,
+  // course + vélo le dimanche (la nuit suivante coûte 12 %), la veille d'un lundi bas ; puis les 10 dernières nuits sous la zone.
+  const pad = n => String(n).padStart(2, "0"), key = t => `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+  const days = {}, acts = [], N = 200, t0 = new Date(2026, 3, 1);
+  const run = (d, mt) => ({ id: d + "r", d: d + "T12:00:00", t: "running", m: mt / 300 * 1000, mt, el: 0, hr: 140, dt: parseLocal(d + "T12:00:00"), km: mt / 300 });
+  for (let k = 0; k < N; k++) { const t = new Date(t0); t.setDate(t.getDate() + k); const d = key(t), p = new Date(t); p.setDate(p.getDate() - 1); const wd = t.getDay();
+    const late = k >= N - 10, we = wd === 0 || wd === 6;
+    days[d] = { d, f: 1, bed: `${key(p)}T22:15`, wake: `${d}T${we ? "07:45" : "05:45"}`, sl: 7.5 * 3600, rhr: 45, stress: 25, hrv: wd === 1 ? 88 : 100, hrv7: late ? 82 : 98, hrvLo: 90, hrvUp: 115 };
+    if (wd === 2 || wd === 4) acts.push(ride(d, 3600, 161));
+    if (wd === 6) acts.push(run(d, 2400));
+    if (wd === 5) acts.push(ride(d, 7200, 161));   // vélo seul à la charge d'une journée course + vélo
+    if (wd === 0) acts.push(run(d, 2400), ride(d, 3600, 161)); }
+  const prof = { run: { lt: { pace: 252, hr: 178 } } };
+  const win = await load(acts, { days, profile: prof }), R = win.Recup._, D = win.Recup.days, now = new Date(2026, 3, N, 20);
+  const F = R.fatigueNow(D, acts, now);
+
+  assert.equal(F.k, "elsewhere", "VFC sous la zone, charge régulière et légère : ailleurs");
+  assert.ok(!F.loaded && F.hrvLow && !F.rhrUp);
+  assert.equal(F.sl.now, 450, "sommeil en minutes"); assert.equal(Math.round(F.rhr.now - F.rhr.ref), 0);
+  assert.equal(F.spell.cur.below, 10); assert.equal(F.spell.rank, 1);
+  const a = R.fatigueAnswer(F).replace(/<[^>]+>/g, "");
+  assert.match(a, /^Ta fatigue ne vient pas de ta charge d'entraînement : ta fraîcheur est à/);
+  assert.match(a, /sous ta zone normale \(82 ms, zone 90–115 ms\)\. Elle y est depuis 10 jours/);
+  assert.match(a, /ta plus longue période sous la zone de l'année/);
+  assert.match(a, /rien qui ressemble à un virus/);
+  // charge haute : 4 h la veille et l'avant-veille → fatigue d'entraînement
+  const heavy = acts.concat([ride(key(new Date(2026, 3, N - 1)), 4 * 3600, 184), ride(key(new Date(2026, 3, N - 2)), 4 * 3600, 184)]);
+  const F2 = R.fatigueNow(D, heavy, now);
+  assert.ok(F2.loaded); assert.equal(F2.k, "training");
+  assert.match(R.fatigueAnswer(F2).replace(/<[^>]+>/g, ""), /^Fatigue d'entraînement : ta fraîcheur est à −/);
+  // corps dans la zone
+  const ok = Object.fromEntries(Object.entries(days).map(([k, v]) => [k, { ...v, hrv7: 98 }]));
+  const w2 = await load(acts, { days: ok, profile: prof }), F3 = w2.Recup._.fatigueNow(w2.Recup.days, acts, now), F4 = w2.Recup._.fatigueNow(w2.Recup.days, heavy, now);
+  assert.equal(F3.k, "fresh"); assert.equal(F3.spell.cur, null);
+  assert.equal(F4.k, "absorb"); assert.match(R.fatigueAnswer(F4), /ton corps suit/);
+  assert.match(R.fatigueAnswer(null), /Pas encore assez/);
+  // ce que coûte chaque sport : course seule (samedi) = vélo seul ; course + vélo (dimanche) → lundi à −12 %
+  const C = R.sportCost(D, acts);
+  assert.ok(C.ok && C.g.run.n >= 8 && C.g.bike.n >= 8 && C.g.both.n >= 8);
+  assert.ok(Math.abs(C.g.both.dev - (-12)) < 1.5, `course + vélo : ${C.g.both.dev}`);
+  assert.ok(Math.abs(C.gap) < 3, "course et vélo seuls : même coût");
+  const sl = R.sportLine(C).replace(/<[^>]+>/g, "");
+  assert.match(sl, /^Course et vélo te coûtent autant/);
+  assert.match(R.sportLine({ ok: false }), /Pas encore assez/);
+  // semaine type : le lundi le plus bas, la veille plus chargée ; lever 5 h 45 / 7 h 45
+  const W = R.weekProfile(D, acts, now);
+  assert.equal(W.low[0].w, 1, "lundi le plus bas");
+  assert.equal(W.wk, 345); assert.equal(W.we, 465); assert.equal(W.shift, 120);
+  const wl = R.weekLine(W).replace(/<[^>]+>/g, "");
+  assert.match(wl, /la plus basse le lundi \(−11 % de ta normale\), la plus haute/);
+  assert.match(wl, /5 h 45 en semaine et 7 h 45 le week-end : 2 h 00 de décalage/);
+  const tips = R.fatigueTips(F, C, W).replace(/<[^>]+>/g, "");
+  assert.match(tips, /Séance dure seulement un matin où ta VFC de la nuit est dans ta zone \(90 ms et plus\)/);
+  assert.match(tips, /pas de course et vélo le même jour/);
+  assert.match(tips, /Garde un lever à moins d'une heure/);
+  assert.match(tips, /stress Garmin de la journée est à 25 contre 25 d'habitude : il ne l'explique pas/);
+  assert.equal(R.fatigueTips(F3, null, null), "", "rien à dire sans fatigue ni données");
+}
 console.log("recup : ok");
