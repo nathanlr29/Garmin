@@ -911,20 +911,20 @@ function profileSvg(steps) {
 }
 // Semaine en une bande (design v2, 10/11/2026) : un mini-profil par jour (vélo puis course), coloré par zone comme profileSvg ;
 // largeur proportionnelle à la durée (la plus longue journée de la semaine remplit sa case), jour en cours entouré
-function weekStrip(W) {
+function weekStrip(W, mode = "all") {
   const lvl = s => s.free ? 1.05 : s.v != null ? s.v : Math.max(s.lo, s.hi);
-  const sess = it => [it.bike, it.run].filter(x => x && x.w && x.w.steps && x.w.steps.length);
+  const sess = it => [mode !== "run" && it.bike, mode !== "bike" && it.run].filter(x => x && x.w && x.w.steps && x.w.steps.length);
   const dur = it => sess(it).reduce((a, x) => a + x.w.steps.reduce((b, s) => b + s.d, 0), 0), maxT = Math.max(1, ...W.items.map(dur));
   const cells = W.items.map(it => {
     const L = sess(it), T = dur(it), Wd = 100, H = 36; let x = 0, out = "";
     L.forEach(ses => ses.w.steps.forEach(s => { const w = s.d / maxT * Wd, f = Math.min(1.4, lvl(s)), h = Math.max(3, f / 1.4 * H);
       out += `<rect x="${x.toFixed(2)}" y="${(H - h).toFixed(1)}" width="${Math.max(.4, w - .3).toFixed(2)}" height="${h.toFixed(1)}" fill="${ZONES[zoneOf(lvl(s))][2]}"/>`; x += w; }));
-    const now = W.isCur && it.day === W.td, b = it.bike || it.run, done = L.length && L.every(x => x.st === "done"), miss = L.some(x => x.st === "missed");
-    const lab = b ? TYPES[b.t].l : it.muscu ? "muscu" : "repos";
+    const now = W.isCur && it.day === W.td, b = (mode !== "run" && it.bike) || (mode !== "bike" && it.run), done = L.length && L.every(x => x.st === "done"), miss = L.some(x => x.st === "missed");
+    const lab = b ? TYPES[b.t].l : it.muscu && mode !== "run" ? "muscu" : "repos";
     const svg = T ? `<svg viewBox="0 0 ${Wd} ${H}" preserveAspectRatio="none" aria-hidden="true">${out}</svg>` : "";
     const tip = `${DAYN[it.day]} : ${L.length ? L.map(x => `${x.w.title} (${fmtMin(Math.round(x.w.steps.reduce((a, s) => a + s.d, 0) / 60))})`).join(" + ") : lab}${done ? ", faite" : miss ? ", non faite" : ""}`;
     const inner = `<span class="wsd">${DAYN[it.day].slice(0, 3)}</span><span class="wsc${miss ? " miss" : ""}">${svg}</span><span class="wsl">${done ? "✓ " : ""}${esc(lab)}</span>`;
-    return b ? `<button class="wscell${now ? " now" : ""}" data-open="${ymd(it.date)}${it.bike ? "" : ":r"}" title="${esc(tip)}" aria-label="${esc(tip)}">${inner}</button>` : `<div class="wscell${now ? " now" : ""}" title="${esc(tip)}">${inner}</div>`;
+    return b ? `<button class="wscell${now ? " now" : ""}" data-open="${ymd(it.date)}${b === it.bike ? "" : ":r"}" title="${esc(tip)}" aria-label="${esc(tip)}">${inner}</button>` : `<div class="wscell${now ? " now" : ""}" title="${esc(tip)}">${inner}</div>`;
   }).join("");
   return `<div class="wstrip" role="group" aria-label="La semaine en un coup d'œil">${cells}</div>`;
 }
@@ -951,7 +951,12 @@ function stepsTable(b, prof) {
     : `<tr><td>${dot(r.on)}${cleanDur(r.on.d)}</td><td>${base(r.on.label)}</td><td class="tg">${tgt(r.on)}</td></tr>`).join("")}</tbody></table>`;
 }
 // ------------------------------------------------------------------ Affichage de l'onglet
-const PS = { mon: null, open: {}, avail: false, goalEdit: false, W: null, Wc: null, past: false, pgAll: false };
+const PS = { mon: null, open: {}, avail: false, goalEdit: false, W: null, Wc: null, past: false, pgAll: false, sub: null };
+// sous-onglets du Plan (demande de Nathan du 29/11/2026) : Synthèse (la journée et la semaine, vélo et course mêlés), Vélo seul, CAP seule.
+// Choix gardé sur l'appareil (planSub, non synchronisé), Synthèse par défaut.
+const SUBS = [["synthese", "Synthèse"], ["velo", "Vélo"], ["cap", "CAP"]];
+const subGet = () => { if (PS.sub) return PS.sub; let v = null; try { v = localStorage.getItem("planSub"); } catch (e) {} return PS.sub = SUBS.some(x => x[0] === v) ? v : "synthese"; };
+const subSet = v => { PS.sub = v; try { localStorage.setItem("planSub", v); } catch (e) {} };
 function weekTarget() { const t = new Date(), mon = mondayOf(t); return (t.getDay() === 0 || t.getDay() === 6) ? addDays(mon, 7) : mon; }
 function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 4000); }
 const placeL = p => p === "mw" ? "MyWhoosh" : "dehors";
@@ -1102,48 +1107,59 @@ ${STEPS[b.t] ? `<select data-ov="k" aria-label="Palier">${palOpts(b.w.k)}</selec
   }
   return `<div class="wdet" data-d="${it.day}">${h}</div>`;
 }
-function weekRow(W, it, prof) {
-  const now = W.isCur && it.day === W.td, past = W.td > it.day, b = it.bike, open = !!PS.open[ymd(it.date)];
+// mode : "all" (Synthèse : vélo, course et muscu), "bike" (sans aucune course), "run" (course seule)
+function weekRow(W, it, prof, mode = "all") {
+  const now = W.isCur && it.day === W.td, past = W.td > it.day, b = mode !== "run" ? it.bike : null, open = !!PS.open[ymd(it.date)];
   const bikeH = b ? `<button class="wsess" data-open="${ymd(it.date)}" style="--tc:${TYPES[b.t].c}" aria-expanded="${open}"><span class="badge">${TYPES[b.t].l}</span><span class="wt">${esc(b.w.title)}</span><small>${b.st === "done" ? doneSummary(b.acts) : `${fmtMin(b.dur)} · ${placeL(b.place)} · ≈ ${b.w.tss} de charge`}</small>${bikeStatus(b)}</button>` : "";
-  const extra = it.extra.map(a => `<button class="wextra" data-bilan="${a.id}"><span>+ ${esc(a.n)}</span><small>${Charge.RUN_TYPES.has(a.t) ? runDone([a]) : doneSummary([a])} · bilan</small></button>`).join("");
-  const rn = it.run, openR = !!PS.open[ymd(it.date) + ":r"];
+  const extra = it.extra.filter(a => mode === "all" || (mode === "run") === Charge.RUN_TYPES.has(a.t)).map(a => `<button class="wextra" data-bilan="${a.id}"><span>+ ${esc(a.n)}</span><small>${Charge.RUN_TYPES.has(a.t) ? runDone([a]) : doneSummary([a])} · bilan</small></button>`).join("");
+  const rn = mode !== "bike" ? it.run : null, openR = !!PS.open[ymd(it.date) + ":r"];
   const runH = rn ? `<button class="wsess" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}" aria-expanded="${openR}"><span class="badge">${TYPES[rn.t].l}</span><span class="wt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${fmtMin(rn.dur)} · ${rn.slot === "add" ? "midi" : "soir"}${rn.cool ? " · très facile" : ""} · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
   return `<div class="wrow${now ? " now" : ""}${past ? " past" : ""}"><div class="wday"><b>${DAYN[it.day].slice(0, 3)}</b><span>${it.date.getDate()} ${it.date.toLocaleDateString("fr-FR", { month: "short" })}</span></div>
-    <div class="wmus">${it.muscu ? muscuChip(it, W) : it.muscuExtra ? `<span class="mchip done"><b>✓ Muscu</b><small>en plus</small></span>` : muscuAdd(W, it)}</div>
-    <div class="wbike">${bikeH}${runH}${extra}${!b && !rn && !it.extra.length ? `<span class="wrest">Repos vélo</span>` : ""}${!rn && editable(W, it) ? addRunBtn(it) : ""}</div></div>${open && b ? detailHtml(W, it, prof) : ""}${openR && rn ? runDetail(W, it) : ""}`;
+    ${mode === "run" ? "" : `<div class="wmus">${it.muscu ? muscuChip(it, W) : it.muscuExtra ? `<span class="mchip done"><b>✓ Muscu</b><small>en plus</small></span>` : muscuAdd(W, it)}</div>`}
+    <div class="wbike">${bikeH}${runH}${extra}${!b && !rn && !extra ? `<span class="wrest">${mode === "run" ? "Pas de course" : "Repos vélo"}</span>` : ""}${mode !== "bike" && !rn && editable(W, it) ? addRunBtn(it) : ""}</div></div>${open && b ? detailHtml(W, it, prof) : ""}${openR && rn ? runDetail(W, it) : ""}`;
 }
 // semaine en cours : les jours déjà passés tiennent en une ligne (« Lun → jeu : 4 séances faites »), dépliable ;
 // dépliés d'office si l'un d'eux a son détail ouvert
-function pastFold(W, prof) {
-  const past = W.isCur && W.td > 0 ? W.items.slice(0, W.td) : [], rows = it => weekRow(W, it, prof);
+function pastFold(W, prof, mode = "all") {
+  const past = W.isCur && W.td > 0 ? W.items.slice(0, W.td) : [], rows = it => weekRow(W, it, prof, mode), B = mode !== "run", R = mode !== "bike";
   const open = PS.past || past.some(it => PS.open[ymd(it.date)] || PS.open[ymd(it.date) + ":r"]);
   if (!past.length || open) return (past.length ? `<button class="wpast" data-past="0" aria-expanded="true"><span>Replier les jours passés</span></button>` : "") + W.items.map(rows).join("");
   let ok = 0, ko = 0, pal = 0;
   past.forEach(it => {
-    [it.bike, it.run].forEach(x => { if (x && x.st === "done") ok++; else if (x && x.st === "missed") ko++; });
-    if (it.muscu) { if (it.muscu.st === "done" || it.muscu.st === "swapped") ok++; else if (it.muscu.st === "missed") ko++; }
-    if (it.muscuExtra) ok++;
-    ok += it.extra.length;
-    const b = it.bike; if (b && b.st === "done" && STEPS[b.t] && !palLog().some(x => x.d === ymd(it.date) && x.t === b.t)) pal++;
-    const r = it.run; if (r && r.st === "done" && LAD(r.t) && !palLog().some(x => x.d === ymd(it.date) && x.t === r.t)) pal++;
+    [B && it.bike, R && it.run].forEach(x => { if (x && x.st === "done") ok++; else if (x && x.st === "missed") ko++; });
+    if (B && it.muscu) { if (it.muscu.st === "done" || it.muscu.st === "swapped") ok++; else if (it.muscu.st === "missed") ko++; }
+    if (B && it.muscuExtra) ok++;
+    ok += it.extra.filter(a => mode === "all" || (mode === "run") === Charge.RUN_TYPES.has(a.t)).length;
+    const b = B && it.bike; if (b && b.st === "done" && STEPS[b.t] && !palLog().some(x => x.d === ymd(it.date) && x.t === b.t)) pal++;
+    const r = R && it.run; if (r && r.st === "done" && LAD(r.t) && !palLog().some(x => x.d === ymd(it.date) && x.t === r.t)) pal++;
   });
   const lbl = past.length === 1 ? DAYN[0] : `${DAYN[0].slice(0, 3)} → ${DAYN[W.td - 1].slice(0, 3).toLowerCase()}`;
   return `<button class="wpast" data-past="1" aria-expanded="false"><b>${lbl}</b><span>${ok ? `${ok} séance${ok > 1 ? "s" : ""} faite${ok > 1 ? "s" : ""} ✓` : "rien de fait"}${ko ? ` · ${ko} non faite${ko > 1 ? "s" : ""}` : ""}${pal ? ` · <em>${pal} palier${pal > 1 ? "s" : ""} à valider</em>` : ""}</span><small>Afficher</small></button>`
     + W.items.slice(W.td).map(rows).join("");
 }
-function renderWeek(W, prof) {
-  const thisMon = mondayOf(new Date()), ph = W.ph;
-  const plannedT = W.items.reduce((s, it) => s + (it.bike && it.bike.st !== "missed" ? it.bike.w.tss : 0) + (it.run && it.run.st !== "missed" ? it.run.w.tss : 0), 0);
-  const RI = W.runInfo, runNote = RI ? `<p class="pnote runnote">${RI.n ? `Course : ${RI.n} séance${RI.n > 1 ? "s" : ""}, ${fmtMin(RI.min)} au total (cible ${fmtMin(RI.T)}), mode ${RI.mode}${RI.auto ? " choisi automatiquement" : ""}.` : RI.notes.length ? "" : "Course : aucune séance cette semaine."}${RI.notes.map(x => " " + esc(x)).join("")}</p>` : "";
-  const doneT = Math.round((S.all || []).filter(a => { const k = dayIndex(a.dt, W.mon); return k >= 0 && k <= 6; }).reduce((s, a) => s + Charge.tssOf(a), 0));
+function renderWeek(W, prof, mode = "all") {
+  const thisMon = mondayOf(new Date()), ph = W.ph, B = mode !== "run", R = mode !== "bike";
+  const plannedT = W.items.reduce((s, it) => s + (B && it.bike && it.bike.st !== "missed" ? it.bike.w.tss : 0) + (R && it.run && it.run.st !== "missed" ? it.run.w.tss : 0), 0);
+  const RI = mode === "all" && W.runInfo, runNote = RI ? `<p class="pnote runnote">${RI.n ? `Course : ${RI.n} séance${RI.n > 1 ? "s" : ""}, ${fmtMin(RI.min)} au total (cible ${fmtMin(RI.T)}), mode ${RI.mode}${RI.auto ? " choisi automatiquement" : ""}.` : RI.notes.length ? "" : "Course : aucune séance cette semaine."}${RI.notes.map(x => " " + esc(x)).join("")}</p>` : "";
+  const doneT = Math.round((S.all || []).filter(a => { const k = dayIndex(a.dt, W.mon); return k >= 0 && k <= 6 && (mode === "all" || (mode === "run") === Charge.RUN_TYPES.has(a.t)); }).reduce((s, a) => s + Charge.tssOf(a), 0));
   const cyc = ph.final ? "Semaine finale" : ph.out ? "Hors plan" : `Bloc ${ph.block} · semaine ${ph.wk}/4${ph.deload ? " (allégée)" : ""}`;
+  const sel = `<span class="wsel"><button class="chip" data-w="0" aria-pressed="${+W.mon === +thisMon}">Cette semaine</button><button class="chip" data-w="7" aria-pressed="${+W.mon === +addDays(thisMon, 7)}">Semaine prochaine</button></span>`;
+  if (mode === "run") {
+    const runs = W.items.filter(it => it.run && it.run.st !== "missed"), doneN = W.items.filter(it => it.run && it.run.st === "done").length + W.items.reduce((n, it) => n + it.extra.filter(a => Charge.RUN_TYPES.has(a.t)).length, 0);
+    const ans = runs.length ? `${runs.length} course${runs.length > 1 ? "s" : ""} prévue${runs.length > 1 ? "s" : ""} ${W.isCur ? "cette semaine" : "la semaine prochaine"} (≈ ${plannedT} de charge)${W.isCur ? `, ${doneN} faite${doneN > 1 ? "s" : ""}` : ""}.` : W.isCur && doneN ? `${doneN} course${doneN > 1 ? "s" : ""} faite${doneN > 1 ? "s" : ""} cette semaine, aucune autre prévue.` : "Aucune course prévue : cours quand ça t'arrange.";
+    return `<section class="card span12 wkc" id="pWeek"><h2>Ta semaine course <small>${W.isCur ? `${doneT} de charge faits` : "aperçu"}</small>${sel}</h2>
+    <p class="tdmsg">${ans}</p>
+    <p class="pnote">La séance clé de la semaine n'a pas de jour fixe (carte ci-dessous) ; le reste, ce sont des footings quand tu veux. « + course » en prévoit une un jour précis : une séance structurée part aussi sur ta montre.</p>
+    ${weekStrip(W, "run")}
+    <div class="wk wkrun">${pastFold(W, prof, "run")}</div></section>`;
+  }
   const mw = W.items.filter(it => it.bike && it.bike.place === "mw" && it.bike.st === "plan" && (W.td < 0 || it.day >= W.td));
-  return `<section class="card span12 wkc" id="pWeek"><h2>La semaine <small>${cyc} · ≈ ${plannedT} de charge prévus${W.isCur ? ` · ${doneT} faits` : ""}</small><span class="wsel"><button class="chip" data-w="0" aria-pressed="${+W.mon === +thisMon}">Cette semaine</button><button class="chip" data-w="7" aria-pressed="${+W.mon === +addDays(thisMon, 7)}">Semaine prochaine</button></span></h2>
+  return `<section class="card span12 wkc" id="pWeek"><h2>${mode === "bike" ? "Ta semaine vélo" : "La semaine"} <small>${cyc} · ≈ ${plannedT} de charge prévus${W.isCur ? ` · ${doneT} faits` : ""}</small>${sel}</h2>
     <p class="pnote">${esc(ph.focus)}.${W.tired ? " Version allégée : fatigue détectée." : ""}${W.td < 0 ? " Aperçu : la semaine se fige lundi, puis s'ajuste chaque jour." : ""} Muscu le matin, vélo le soir ; jamais les jambes le jour ou la veille d'une séance clé.</p>
-    ${habitsNote(W)}
-    ${weekStrip(W)}
-    <div class="wk">${pastFold(W, prof)}</div>${runNote}
-    ${mw.length ? `<div class="factions">${mw.length > 1 ? `<button class="btn2 primary" id="pZip">Télécharger les ${mw.length} séances MyWhoosh (.zip)</button>` : ""}</div>
+    ${mode === "bike" ? habitsNote(W) : ""}
+    ${weekStrip(W, mode)}
+    <div class="wk">${pastFold(W, prof, mode)}</div>${runNote}
+    ${mode === "bike" && mw.length ? `<div class="factions">${mw.length > 1 ? `<button class="btn2 primary" id="pZip">Télécharger les ${mw.length} séances MyWhoosh (.zip)</button>` : ""}</div>
     <details class="howto"><summary>Importer dans MyWhoosh</summary><ol>
       <li>Va sur <a href="https://workout.mywhoosh.com" target="_blank" rel="noopener">workout.mywhoosh.com</a> et connecte-toi.</li>
       <li>Importe le fichier .zwo (décompresse le .zip d'abord), vérifie l'aperçu, puis « Export to MyWhoosh ».</li>
@@ -1218,7 +1234,7 @@ function withWorkouts(W) {
 const DESIGN_URL = "https://claude.ai/artifact/L69eY3jybaGrp1MQQZyFr4";
 const STATE_URL = "https://claude.ai/code/artifact/70fc8fa6-f042-43da-a65f-b06d176b215f";  // état des lieux vélo du 20/10/2026 (doc Claude privé)
 function renderDesign() {
-  return `<div class="design"><p class="tdmsg">Ton plan garde seulement les séances qui font progresser : VO2max 30/15, sweet spot et seuil long pour la FTP, endurance + tempo, sortie longue au cardio, et un test de 20 min toutes les 8 semaines. Une sortie dure imprévue (groupe, course) décale la séance clé suivante, après un gros week-end la séance clé attend le mercredi, et le lendemain d'une grosse journée (4 h de vélo ou 250 de charge) est un jour de repos.</p>
+  return `<div class="design"><p class="tdmsg">Ton plan garde seulement les séances qui font progresser : VO2max 30/15, sweet spot et seuil long pour la FTP, endurance + tempo, sortie longue au cardio, et un test de 20 min toutes les 8 semaines. Une sortie dure imprévue (groupe) décale la séance clé suivante, après un gros week-end la séance clé attend le mercredi, et le lendemain d'une grosse journée (4 h de vélo ou 250 de charge) est un jour de repos.</p>
     <p class="note"><a href="${DESIGN_URL}" target="_blank" rel="noopener">Les séances fondatrices</a> · <a href="${STATE_URL}" target="_blank" rel="noopener">l'état des lieux du 20 octobre</a> · pages privées, visibles seulement avec ton compte Claude.</p></div>`;
 }
 // carte « Ton programme FTP » : où tu en es de chaque échelle de paliers (palLog)
@@ -1244,13 +1260,33 @@ function render() {
   const W = +PS.mon === +cur ? Wc : withWorkouts(effective(PS.mon, cfgFor(PS.mon), ctxFor(PS.mon, form, ready)));
   PS.W = W; PS.Wc = Wc; PS.KW = keyWeeks(Wc); offerWatch(PS.KW);
   if (window.Seances) Seances.loadState(() => { if (Nav.curTab() === "plan" && PS.W) render(); });
-  if (!$("pTop")) box.innerHTML = `<nav class="psum" aria-label="Sommaire du plan">${SUM.map(([id, l]) => `<button class="chip" data-sum="${id}">${l}</button>`).join("")}</nav>
+  if (!$("pTop")) box.innerHTML = `<nav class="psum psub" aria-label="Partie du plan">${SUBS.map(([id, l]) => `<button class="chip" data-sub="${id}">${l}</button>`).join("")}</nav>
     <div class="grid" id="pTop"></div><div class="grid" id="pAna"></div>`;
+  const sub = subGet();
+  box.querySelectorAll("[data-sub]").forEach(b => b.setAttribute("aria-pressed", b.dataset.sub === sub));
   const H = renderHead(prof, form, ready, W.ph, c);
-  $("pTop").innerHTML = `${H.goal}${renderDay(Wc, ready)}${renderToday(form, ready, Wc)}${renderWeek(W, prof)}${renderProgram()}${window.Reprise ? Reprise.html({ acts: S.all, items: Wc.items, now: Date.now() }) : ""}${renderKey(Wc, PS.KW)}${H.form}`;
-  renderAna(c, prof);
+  $("pTop").innerHTML = sub === "velo" ? `${H.goal}${renderWeek(W, prof, "bike")}${renderProgram()}${H.form}`
+    : sub === "cap" ? `${renderRunHead()}${renderWeek(W, prof, "run")}${renderKey(Wc, PS.KW)}${window.Reprise ? Reprise.html({ acts: S.all, items: Wc.items, now: Date.now() }) : ""}${window.Course && Course.renderThr ? `<section class="card span12 thrc" id="pThr"><h2>Ton allure seuil <small>d'où elle vient, et la changer</small></h2><div id="pThrBody"></div></section>` : ""}`
+    : `${renderDay(Wc, ready)}${renderToday(form, ready, Wc)}${renderWeek(W, prof, "all")}`;
+  renderAna(c, prof, sub);
   bind(c, prof);
-  spy();
+  if (sub === "cap" && $("pThrBody")) Course.renderThr($("pThrBody"), () => render());
+}
+// en-tête de la CAP : le seuil d'où partent les allures des séances, et celui de la charge course s'il diffère
+function renderRunHead() {
+  const RK = runKeyCtx(), P = RK.P, cp = Charge.params().runPace; if (!P) return "";
+  const own = P.src && P.src.how === "own", pr = (window.Recup && Recup.data && Recup.data.profile) || {}, lt = pr.run && pr.run.lt, gap = cp ? Math.round(cp - P.T) : 0;
+  const ans = `Ton seuil : <b>${fmtPace(P.T)} /km</b>, d'après ${esc(P.src.txt)}. Tes séances clés en partent : sous le seuil ${fmtPace(Seances.subT ? Seances.subT(P) : P.HM)}, VO2max ${fmtPace(P.I)}, footing ${fmtPace(P.E[0])}-${fmtPace(P.E[1])} /km.`;
+  return `<section class="card hud span12 goalcard runhud" id="pSeuil">
+    <p class="tdmsg">${ans}</p>
+    <div class="gc">
+      <div class="g"><div class="gl">Allure seuil <small>· séances clés</small></div><div class="gv"><b>${fmtPace(P.T)}</b><span>/km</span></div>
+        <div class="gs">${own ? "ton réglage" : esc(P.src.txt)} · VDOT ${nf(P.V, 1)}</div></div>
+      <div class="g"><div class="gl">Seuil de la charge course</div><div class="gv"><b>${cp ? fmtPace(cp) : "–"}</b><span>/km</span></div>
+        <div class="gs">${!cp ? "pas de seuil : charge estimée au cardio" : own ? "ton réglage, le même que les séances" : `seuil Garmin${lt && lt.hr ? ` (cardio ${nf(lt.hr)} bpm)` : ""}${Math.abs(gap) >= 3 ? `, ${gap < 0 ? "plus rapide" : "plus lent"} de ${Math.abs(gap)} s : il ne sert qu'à compter la charge` : ""}`}</div></div>
+    </div>
+    <div class="gedit"><span>Tes efforts, tes prédictions et ta dernière séance seuil sont comparés plus bas.</span><button class="lnk" id="pThrGo">Changer mon seuil</button></div>
+  </section>`;
 }
 // ------------------------------------------------------------------ Séance clé course de la semaine (sans jour fixe, demande du 24/11/2026)
 // Pendant la reprise : celle du palier (Reprise._.KEYS, aucune en semaine allégée). Ensuite : seuil et VO2max en alternance, aucune en
@@ -1325,25 +1361,6 @@ function watch() {
 }
 
 // ------------------------------------------------------------------ Navigation dans l'onglet
-// Sommaire collant : un clic fait défiler jusqu'à la carte, la puce de la carte à l'écran est mise en avant
-const SUM = [["pDay", "Aujourd'hui"], ["pWeek", "Semaine"], ["pPgram", "Paliers"], ["pRun", "Course"], ["pAna", "Analyses"]];
-let spyObs = null;
-function spy() {
-  const nav = document.querySelector("#plan .psum"); if (!nav) return;
-  nav.querySelectorAll("[data-sum]").forEach(b => b.onclick = () => {
-    const el = $(b.dataset.sum); if (!el) return;
-    el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-  });
-  if (spyObs) spyObs.disconnect();
-  if (!("IntersectionObserver" in window)) return;
-  const vis = new Map();
-  spyObs = new IntersectionObserver(es => {
-    es.forEach(e => vis.set(e.target.id, e.isIntersecting));
-    const cur = SUM.map(x => x[0]).filter(id => vis.get(id)).pop() || null;
-    nav.querySelectorAll("[data-sum]").forEach(b => b.setAttribute("aria-pressed", b.dataset.sum === cur));
-  }, { rootMargin: "-30% 0px -60% 0px" });
-  SUM.forEach(([id]) => { const el = $(id); if (el) spyObs.observe(el); });
-}
 // Analyses (Progression, Zones cardio, Tes performances) : repliées par défaut, la phrase-réponse reste visible.
 // Elles ne sont reconstruites que si leurs données changent (FTP, objectif, poids, âge, activités), pas à chaque clic dans la semaine,
 // et la Progression (qui lit les flux) n'est calculée qu'à l'ouverture. Cartes ouvertes : clé planFold (préférence d'appareil, non synchronisée).
@@ -1351,13 +1368,14 @@ const FOLD = { progc: "prog", hrz: "hrz", perf: "perf" };
 const foldGet = () => { try { return JSON.parse(localStorage.getItem("planFold")) || {}; } catch (e) { return {}; } };
 const foldSet = o => { try { localStorage.setItem("planFold", JSON.stringify(o)); } catch (e) {} };
 let anaCtx = null, anaObs = null;
-function renderAna(c, prof) {
+function renderAna(c, prof, sub) {
   const box = $("pAna"), acts = S.all || [], last = acts[acts.length - 1];
-  const sig = JSON.stringify([prof.ftp, c.goal, store2.get("bwWeight"), store2.get("bwAge"), acts.length, last && last.id]);
+  const sig = JSON.stringify([sub, prof.ftp, c.goal, store2.get("bwWeight"), store2.get("bwAge"), acts.length, last && last.id]);
   anaCtx = { c, prof };
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
-  box.innerHTML = `<section class="card span12 progc" id="pProg"><h2>Progression <small>tes séances analysées</small></h2><p class="note foldsum">FTP estimée, endurance, profil de puissance : ouvre pour analyser tes séances.</p><div id="pProgBody"></div></section>${window.Zones ? Zones.html({ profile: prof, acts, now: Date.now() }) : ""}${window.Perf ? Perf.html({ profile: prof, ftp: prof.ftp, goal: c.goal, acts }) : ""}`;
+  if (sub !== "velo") { box.innerHTML = sub === "cap" && window.Zones ? Zones.html({ profile: prof, acts, now: Date.now(), sport: "run" }) : ""; if (window.Zones) Zones.bind(box); foldify(box); return; }
+  box.innerHTML = `<section class="card span12 progc" id="pProg"><h2>Progression <small>tes séances analysées</small></h2><p class="note foldsum">FTP estimée, endurance, profil de puissance : ouvre pour analyser tes séances.</p><div id="pProgBody"></div></section>${window.Zones ? Zones.html({ profile: prof, acts, now: Date.now(), sport: "bike" }) : ""}${window.Perf ? Perf.html({ profile: prof, ftp: prof.ftp, goal: c.goal, acts }) : ""}`;
   if (window.Zones) Zones.bind(box);
   if (!anaObs || anaObs.box !== box) { if (anaObs) anaObs.disconnect(); anaObs = new MutationObserver(() => foldify(box)); anaObs.box = box; anaObs.observe(box, { childList: true }); }
   foldify(box);
@@ -1389,7 +1407,9 @@ function bind(c, prof) {
   const kgIn = $("pKg"), ageIn = $("pAge");
   if (kgIn) kgIn.onchange = () => { const v = +kgIn.value; store2.set("bwWeight", v >= 35 && v <= 150 ? v : null); render(); };
   if (ageIn) ageIn.onchange = () => { store2.set("bwAge", ageIn.value); render(); };
-  $("pFtp").onchange = e => { const v = Math.round(+e.target.value); if (v >= 80 && v <= 600) { store2.set("planFtp", v === profile().auto ? null : v); render(); } };
+  box.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => { if (b.dataset.sub === subGet()) return; subSet(b.dataset.sub); render(); const n = box.querySelector(".psub"); if (n && n.getBoundingClientRect().top < 0) scrollTo({ top: scrollY + box.getBoundingClientRect().top - 70 }); });
+  if ($("pThrGo")) $("pThrGo").onclick = () => $("pThr") && $("pThr").scrollIntoView({ behavior: "smooth", block: "start" });
+  if ($("pFtp")) $("pFtp").onchange = e => { const v = Math.round(+e.target.value); if (v >= 80 && v <= 600) { store2.set("planFtp", v === profile().auto ? null : v); render(); } };
   if ($("gEdit")) $("gEdit").onclick = () => { PS.goalEdit = true; render(); };
   if ($("gCancel")) $("gCancel").onclick = () => { PS.goalEdit = false; render(); };
   if ($("pGoalF")) $("pGoalF").onsubmit = e => { e.preventDefault(); const f = +$("gFtp").value, v = +$("gVo2").value, d = $("gDate").value;

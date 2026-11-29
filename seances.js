@@ -312,7 +312,7 @@ function cardHtml(o) {
 // tableau des étapes d'une séance (même rendu que le détail d'une course du Plan, fourni par plan.js)
 let runTableHtml = () => "";
 
-window.Seances = { LADDERS, NAME, KEY, stepL, fullMin, build, source, paces, fit, fileName, download, sig, offer, status, loadState, cardHtml,
+window.Seances = { LADDERS, NAME, KEY, subT, stepL, fullMin, build, source, paces, fit, fileName, download, sig, offer, status, loadState, cardHtml,
   setTable: f => { runTableHtml = f; },
   _: { vdot, raceTime, paceAt, velOf, PCT, TOL, CAP, NMIN, total, diff, inWin, useful, fp, answer, fmtPace, is3030, srv: () => srv() } };
 if (window.Sync) register(); else addEventListener("DOMContentLoaded", register);

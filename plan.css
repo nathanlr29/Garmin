@@ -333,3 +333,10 @@ html.bm-open{overflow:hidden}
 #plan .kwatch li{margin:4px 0}
 #plan .kwatch code{font-family:var(--font-mono,monospace);font-size:12.5px;background:var(--raised);padding:1px 4px;border-radius:4px}
 @media (max-width:600px){#plan .keyrun .pgbars li{grid-template-columns:1fr auto auto}}
+
+/* Sous-onglets du Plan (Synthèse · Vélo · CAP) dans la barre collante */
+#plan .psub .chip{flex:0 1 160px;font-weight:700;text-align:center}
+@media (max-width:720px){#plan .psub .chip{flex:1 1 0}}
+#plan .runhud .tdmsg{margin:0 0 14px}
+#plan .wkrun .wrow{grid-template-columns:62px minmax(0,1fr)}
+@media (max-width:620px){#plan .wkrun .wrow{grid-template-columns:44px minmax(0,1fr)}}
