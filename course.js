@@ -303,7 +303,7 @@ function blkThr(P, acts) {
 }
 function blkGauge(acts) {
   const G = gauge(acts), names = ["sous-charge", "zone sûre", "vigilance", "risque élevé"], cols = ["var(--info)", "var(--good)", "var(--warn)", "var(--bad)"];
-  const head = `<h4>Jauge de reprise <small>km courus : les tendons suivent moins vite que le cardio entretenu par le vélo</small></h4>`;
+  const head = `<h4>Jauge de reprise <small>km courus : les tendons suivent moins vite que le cardio</small></h4>`;
   if (!acts.some(isRun)) return `<div class="pg-box pg-wide" id="crGauge">${head}${note("Pas encore de course enregistrée.")}</div>`;
   const z = GAUGE.zones, sc = GAUGE.scaleMax, bounds = [0, z[0], z[1], z[2], sc], bar = cols.map((c, i) => `<div style="width:${(bounds[i + 1] - bounds[i]) / sc * 100}%;background:${c}" title="${names[i]}"></div>`).join("");
   const mark = G.ratio != null ? `<div class="crmark" style="left:${Math.min(sc, G.ratio) / sc * 100}%"></div>` : "";
@@ -383,14 +383,23 @@ function render(box) {
   bind(box, P);
   if (box.querySelector("#crBlk")) fillBlk(box, acts);
 }
+// allure seuil seule (sources, réglage) et jauge de reprise, pour la CAP du Plan ; after() est appelé après un changement de seuil
+function renderThr(box, after) {
+  if (!box || !(window.Recup && window.Recup.data)) return;
+  box._after = after; box._thr = true;
+  const P = runP(), acts = S.all || [];
+  box.innerHTML = `<div class="pg-grid crcard">${blkThr(P, acts)}${blkGauge(acts)}</div>`;
+  bind(box, P);
+  if (box.querySelector("#crBlk")) fillBlk(box, acts);
+}
 function bind(box, P) {
-  const again = () => render(box);
+  const again = () => box._thr ? renderThr(box, box._after) : render(box);
   box.querySelectorAll("[data-dist]").forEach(b => b.onclick = () => { ls.set(K_DIST, b.dataset.dist); C.msg = ""; again(); });
   box.querySelectorAll("[data-bilan]").forEach(b => b.onclick = () => window.Bilan && window.Bilan.open(+b.dataset.bilan));
   const apply = (sec, what) => {   // la charge course change : on recalcule tout l'onglet (rTSS), Forme / Récup / Plan se recalculent à leur ouverture
     setThr(sec);
     C.msg = sec == null ? "Retour au seuil Garmin. La charge course est recalculée : Forme, Récup et Plan suivent." : `Allure seuil réglée sur ${paceT(sec)} /km (${what}). La charge course est recalculée : Forme, Récup et Plan suivent.`;
-    if (window.render) window.render(); else again();
+    if (box._after) box._after(); else if (window.render) window.render(); else again();
   };
   box.querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
     const r = parsePace(paceT(+b.dataset.use));
@@ -402,5 +411,5 @@ function bind(box, P) {
   if (f) f.onsubmit = e => { e.preventDefault(); const r = parsePace(f.querySelector(".crin").value); if (!r.ok) { box.querySelector(".crmsg").textContent = r.msg; C.msg = r.msg; return; } apply(r.sec, "saisie"); };
 }
 
-window.Course = { render, blockEst, blockLine, bindUse, _: { setThr, thrOwn, thrItem, riegelD60, paceOfD60, effPoints, median, medianAt, medianSeries, effChange, effRecent, thrFromEfforts, thrFromPrediction, workBlocks, thrFromBlocks, blockCands, blockLine, keyT, BLK, parsePace, histSeries, valueAt, variation, weeklyKm, gauge, gaugeZone, seriesVar, mondayOf, EFF, THR, GAUGE, RIEGEL } };
+window.Course = { render, renderThr, blockEst, blockLine, bindUse, _: { setThr, thrOwn, thrItem, riegelD60, paceOfD60, effPoints, median, medianAt, medianSeries, effChange, effRecent, thrFromEfforts, thrFromPrediction, workBlocks, thrFromBlocks, blockCands, blockLine, keyT, BLK, parsePace, histSeries, valueAt, variation, weeklyKm, gauge, gaugeZone, seriesVar, mondayOf, EFF, THR, GAUGE, RIEGEL } };
 })();

@@ -156,7 +156,7 @@
   }
   function html(opt = {}) {
     last = opt;
-    const now = opt.now || Date.now(), acts = opt.acts || [], sport = sportCur();
+    const now = opt.now || Date.now(), acts = opt.acts || [], fixed = SPORTS.some(s => s[0] === opt.sport), sport = fixed ? opt.sport : sportCur();
     const Z = zonesFrom(opt.profile, { age: LS.get("bwAge") });
     const cur = agg(acts, sport, now - WIN * DAY, now), prev = agg(acts, sport, now - 2 * WIN * DAY, now - WIN * DAY), s = shares(cur), v = verdict(cur);
     const W = weeks(acts, sport, now); lastW = W;
@@ -168,7 +168,7 @@
         <div class="hrz-v">${cur.total ? `<b>${pct(s.p[z])} %</b><small>${hm(cur.sec[z])}${p0 != null ? ` · avant ${p0} %` : ""}</small>` : `<small>—</small>`}</div></div>`;
     }).join("");
     return `<section class="card span12 hrz"><h2>Zones cardio <small>${Z.method === "garmin" ? "zones de ta montre" : Z.method === "karvonen" ? "réserve cardiaque" : "part de la FC max"} · 4 dernières semaines</small></h2>
-  <div class="chips hrz-chips" role="group" aria-label="Sport">${chips}</div>
+  ${fixed ? "" : `<div class="chips hrz-chips" role="group" aria-label="Sport">${chips}</div>`}
   <div class="hrz-cols">
     <div>
       <p class="hrz-ans${v.good === false ? " hrz-warn" : ""}">${E(answer(cur, sport))}</p>
