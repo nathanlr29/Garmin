@@ -154,7 +154,15 @@ store.runThrPace = "230"; assert.equal(cols.reglages.local().length, 1, "réglag
   near(e.pace, 262, 1, "seuil estimé ≈ 4:22 (blocs + 4 s)"); assert.equal(e.n, 3);
   assert.equal(C.thrFromBlocks(st, {}, 44), null, "sans seuil cardio, pas d'estimation");
   const lo = C.thrFromBlocks(st, { lt: { hr: 195 } }, 44);
-  assert.equal(lo.how, "below"); near(lo.pace, Math.round(e.raw * (lo.hr - 44) / (195 - 44) + 4), 1, "cardio sous le seuil : vitesse ramenée au seuil en réserve cardiaque");
+  assert.equal(lo.how, "below"); near(lo.pace, Math.round(e.raw * (lo.hr + 10 - 44) / (195 - 44) + 4), 1, "cardio sous le seuil : vitesse ramenée au seuil en réserve cardiaque, 10 bpm de retard crédités");
+  // estimation continue aux bords de la bande (avant : 4:22 à 186 bpm de seuil, 4:04 à 186,5)
+  for (const l of [e.hr + 9.9, e.hr - 2.9]) { const a = C.thrFromBlocks(st, { lt: { hr: l } }, 44), b = C.thrFromBlocks(st, { lt: { hr: l + .2 } }, 44); assert.ok(Math.abs(a.pace - b.pace) <= 1, `pas de saut au bord de la bande (${a.pace} → ${b.pace})`); }
+  // VO2max 5 × 3' r 2'30 : mêmes blocs, récups allongées → écartée
+  const vo2 = (() => { const out = { ...st, v: [], h: [], a: [] }; let last = 0;
+    B.forEach((b, k) => { const pad = k ? 30 : 0; for (let i = last; i < b.i0; i++) out.v.push(st.v[i]), out.h.push(st.h[i]), out.a.push(st.a[i]);
+      for (let i = 0; i < pad; i++) out.v.push(80), out.h.push(130), out.a.push(st.a[b.i0]); for (let i = b.i0; i < b.i1; i++) out.v.push(st.v[i]), out.h.push(st.h[i]), out.a.push(st.a[i]); last = b.i1; });
+    for (let i = last; i < st.v.length; i++) out.v.push(st.v[i]), out.h.push(st.h[i]), out.a.push(st.a[i]); return out; })();
+  assert.equal(C.workBlocks(vo2).length, 3, "VO2max : 3 blocs"); assert.equal(C.thrFromBlocks(vo2, run1, 44), null, "récups ≥ la moitié d'un bloc (VO2max) : pas d'estimation");
   assert.ok(lo.pace < e.pace, "donc un seuil plus rapide");
   assert.equal(C.thrFromBlocks(st, { lt: { hr: 205 } }, 44), null, "cardio 25 bpm sous le seuil : trop facile pour juger");
   assert.ok(C.thrFromBlocks(st, { lt: { hr: 165 } }, 44).pace > e.raw + 4, "au-dessus du seuil cardio : plus lent que les blocs");

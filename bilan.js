@@ -195,7 +195,7 @@ function headerRun(a) {
 }
 // séance seuil : allure seuil estimée d'après les blocs, proposée en un clic (course.js, demande de Nathan du 29/11/2026)
 function thrRunHtml(a, st) {
-  const e = st && window.Course && Course.blockEst ? Course.blockEst(st) : null;
+  const e = st && !runIndoor(a) && window.Course && Course.blockEst ? Course.blockEst(st) : null;   // tapis : vitesse peu fiable
   return e ? `<section class="bm-sec"><h4>Allure seuil <small>d'après tes blocs</small></h4><p class="bm-p">${Course.blockLine(e, a)}</p></section>` : "";
 }
 async function openRun(a, body) {

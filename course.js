@@ -15,10 +15,12 @@ const EFF = { minSec: 25 * 60, hrLo: .75, hrHi: .88, hrLoFb: 131, hrHiFb: 154,  
 // Allure seuil à partir de tes efforts
 const THR = { minSec: 15 * 60, maxSec: 75 * 60, days: 180, hrFrac: .9, hrFb: 157, staleDays: 8 * 7 };
 // Allure seuil d'après les blocs d'une séance seuil (demande de Nathan du 29/11/2026) : blocs de 3 à 12 min à au moins 92 % de la meilleure
-// vitesse sur 3 min, 2 blocs et 10 min d'effort au moins ; cardio de fin de bloc à moins de 10 bpm sous le seuil cardio (3 au-dessus) = allure seuil,
-// sinon vitesse ramenée au seuil cardio en réserve cardiaque ; + 4 s/km car des blocs courts coupés de trot se courent un cran plus vite qu'en continu
+// vitesse sur 3 min, 2 blocs et 10 min d'effort au moins, récup entre blocs ≤ la moitié d'un bloc (seuil 4'/1' ; VO2max 3'/2'30 ou 4'/3' écartées :
+// leur allure est au-dessus du seuil) ; cardio de fin de bloc à moins de 10 bpm sous le seuil cardio (3 au-dessus) = allure seuil, au-delà vitesse
+// ramenée en réserve cardiaque avec ce même crédit de retard (estimation continue) ; + 4 s/km car des blocs courts coupés de trot se courent
+// un cran plus vite qu'en continu
 const BLK = { frac: .92, best: 180, minSec: 180, maxSec: 720, minN: 2, minWork: 600, hrWin: 30, lag: 15, bandLo: 10, bandHi: 3, far: 25,
-  margin: 4, climb: 15, days: 21, restFb: 50, z45: 300, minMt: 20 * 60, maxMt: 100 * 60, diff: 3 };
+  margin: 4, climb: 15, days: 21, restFb: 50, z45: 300, minMt: 20 * 60, maxMt: 100 * 60, diff: 3, rest: .5 };
 // Jauge de reprise
 const GAUGE = { zones: [.8, 1.3, 1.5], acuteDays: 7, chronicDays: 28, resumeKm: 15, bigWeekKm: 25, weeks: 12, scaleMax: 2 };
 const DISTS = { "5k": { l: "5 km", m: 5000 }, "10k": { l: "10 km", m: 10000 }, "hm": { l: "Semi", m: 21097.5 }, "m": { l: "Marathon", m: 42195 } };
@@ -111,9 +113,12 @@ function thrFromBlocks(st, run, rest) {
   const work = B.reduce((s, b) => s + b.sec, 0); if (work < BLK.minWork) return null;
   const km = B.reduce((s, b) => s + b.v * b.sec / 3600, 0), el = B.reduce((s, b) => s + b.el, 0);
   if (el / km > BLK.climb) return null;                                   // côtes : l'allure ne dit rien du seuil
+  const gaps = B.slice(1).map((b, k) => (b.i0 - B[k].i1) * st.dt);
+  if (median(gaps) > BLK.rest * median(B.map(b => b.sec))) return null;  // longues récups (VO2max) : blocs plus rapides que le seuil
   const vb = km / work * 3600, hr = Math.max(...B.map(b => b.hr)), r = num(rest) || BLK.restFb;
   if (hr < lthr - BLK.far) return null;                                   // trop facile pour juger du seuil
-  const inBand = hr >= lthr - BLK.bandLo && hr <= lthr + BLK.bandHi, vT = inBand ? vb : vb * (lthr - r) / (hr - r);
+  const inBand = hr >= lthr - BLK.bandLo && hr <= lthr + BLK.bandHi;
+  const hrEff = inBand ? lthr : hr < lthr ? hr + BLK.bandLo : hr - BLK.bandHi, vT = vb * (lthr - r) / (hrEff - r);   // continu aux bords de la bande
   return { pace: Math.round(3600 / vT + BLK.margin), raw: 3600 / vb, hr, lthr, n: B.length, work, how: inBand ? "band" : hr < lthr ? "below" : "above" };
 }
 // séances candidates (les plus récentes d'abord) : course dehors des 21 derniers jours, 20 à 100 min, au moins 5 min en zones 4-5
