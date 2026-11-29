@@ -193,13 +193,19 @@ function headerRun(a) {
     <div class="bm-sub">${a.dt.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} à ${pad(a.dt.getHours())} h ${pad(a.dt.getMinutes())} · ${runIndoor(a) ? "tapis" : "dehors"}</div></div>
     <button class="bm-x" data-bmclose aria-label="Fermer">✕</button></header>`;
 }
+// séance seuil : allure seuil estimée d'après les blocs, proposée en un clic (course.js, demande de Nathan du 29/11/2026)
+function thrRunHtml(a, st) {
+  const e = st && window.Course && Course.blockEst ? Course.blockEst(st) : null;
+  return e ? `<section class="bm-sec"><h4>Allure seuil <small>d'après tes blocs</small></h4><p class="bm-p">${Course.blockLine(e, a)}</p></section>` : "";
+}
 async function openRun(a, body) {
   body.innerHTML = headerRun(a) + `<p class="note">Analyse en cours…</p>`;
   const st = await stream(a.id), thr = Charge.params().runPace, an = st ? analyzeRun(st, thr) : null;
   body.innerHTML = headerRun(a) + tilesRun(a, an) + verdictRun(a, an) + (st ? `<section class="bm-sec"><h4>Déroulé <small>allure${st.h ? ", cardio" : ""}${st.a ? " et altitude" : ""}</small></h4><div id="bmChart"></div></section>` : "")
-    + zonesRunHtml(a, an) + enduRunHtml(an) + (!st ? `<p class="note">${noStreamWhy(a)}</p>` : "")
+    + zonesRunHtml(a, an) + enduRunHtml(an) + thrRunHtml(a, st) + (!st ? `<p class="note">${noStreamWhy(a)}</p>` : "")
     + aiHtml(a) + `<div class="bm-foot"><a href="https://connect.garmin.com/modern/activity/${a.id}" target="_blank" rel="noopener">Voir sur Garmin Connect ↗</a><button class="btn2" data-bmclose>Fermer</button></div>`;
   aiBind(a, body, st);
+  if (window.Course && Course.bindUse) Course.bindUse(body);
   if (st) chartRun(document.getElementById("bmChart"), st, thr);
 }
 
@@ -670,5 +676,5 @@ document.addEventListener("click", e => {
   e.preventDefault(); open(id);
 }, true);
 document.addEventListener("velo:loaded", () => { B.idx = null; B.cache = {}; });
-window.Bilan = { open, close, progress, _analyze: analyze, _blocks: { blocks, blocksAnswer, blocksHtml, BLK }, _compliance: compliance, _wind: windFor, _prog: { ftpPts, efPts, bestAt, bestSteps, ftpAnswer, efTrend, efAnswer, decAnswer, profileType, profileHtml, spreadLabels, PG }, _run: { paceTxt, pace: runPace, analyze: analyzeRun, zoneOf: runZoneOf, zones: RUN_ZONES, verdict: verdictRun, tiles: tilesRun } };
+window.Bilan = { open, close, progress, stream, _analyze: analyze, _blocks: { blocks, blocksAnswer, blocksHtml, BLK }, _compliance: compliance, _wind: windFor, _prog: { ftpPts, efPts, bestAt, bestSteps, ftpAnswer, efTrend, efAnswer, decAnswer, profileType, profileHtml, spreadLabels, PG }, _run: { paceTxt, pace: runPace, analyze: analyzeRun, zoneOf: runZoneOf, zones: RUN_ZONES, verdict: verdictRun, tiles: tilesRun } };
 })();
