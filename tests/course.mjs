@@ -178,6 +178,29 @@ store.runThrPace = "230"; assert.equal(cols.reglages.local().length, 1, "réglag
   assert.equal(cands.length, 2, "21 jours, dehors, ≥ 5 min en zones 4-5"); assert.ok(cands[0].dt > cands[1].dt, "la plus récente d'abord");
 }
 
+// ------------------------------------------------------------------ Seuil calculé sur les séances seuil (thrSeries)
+{
+  const e = (d, p, hr = 175, ready = 70) => ({ t: ago(d), id: d, pace: p, hr, lthr: 178, ready });
+  assert.equal(C.thrSeries([], 269, NOW), null, "sans séance : pas de seuil calculé");
+  const one = C.thrSeries([e(1, 262)], 269, NOW);
+  assert.equal(one.pace, 266, "Seuil #1 (4:22) depuis 4:29 : 40 % de l'écart, borné à 4 s → 4:26"); assert.equal(one.n, 1); assert.equal(one.flag, false);
+  near(C.thrSeries([e(1, 240)], 269, NOW).pace, 265, 0, "grosse estimation : pas plus de 4 s/km par séance");
+  const many = C.thrSeries([e(30, 262), e(20, 262), e(10, 262), e(3, 262)], 269, NOW);
+  assert.ok(many.pace >= 262 && many.pace <= 264, "séances répétées : converge vers l'estimation (" + many.pace + ")");
+  assert.equal(many.hist.length, 4); assert.ok(many.hist.every((h, i) => !i || h.val <= many.hist[i - 1].val), "descend séance après séance");
+  const sk = C.thrSeries([e(5, 262, 160), e(4, 262, 183), e(3, 262, 175, 38), e(2, 262)], 269, NOW);
+  assert.equal(sk.n, 1, "trop facile, cardio au-dessus, récup basse : écartées"); assert.equal(sk.skip.length, 3);
+  assert.ok(/facile/.test(sk.skip[0].why) && /au-dessus/.test(sk.skip[1].why) && /récup/.test(sk.skip[2].why), "raison de chaque séance écartée");
+  const old = C.thrSeries([e(120, 255), e(110, 255), e(100, 255)], 269, NOW);
+  assert.equal(old.pace, 269, "plus de 10 semaines sans séance seuil : revenu au 10 km prédit");
+  const mid = C.thrSeries([e(56, 255), e(55, 255), e(54, 255)], 269, NOW);
+  assert.ok(mid.pace > 258 && mid.pace < 269, "entre 6 et 10 semaines : à mi-chemin (" + mid.pace + ")");
+  const gap = C.thrSeries([e(70, 262), e(1, 262)], 269, NOW);
+  assert.equal(gap.pace, 266, "coupure de plus de 6 semaines entre deux séances : on repart du 10 km prédit");
+  const fl = C.thrSeries([e(40, 245), e(30, 245), e(20, 245), e(10, 245)], 269, NOW);
+  assert.ok(fl.flag && fl.gap < -10, "écart > 10 s avec le 10 km prédit : signalé");
+}
+
 // ------------------------------------------------------------------ Contrôle sur les vraies données (ordre de grandeur, sans forcer)
 const acts = JSON.parse(read("../data/activities.json")).map(a => ({ ...a, km: a.m / 1000, dt: new Date(a.d) }));
 const real = C.effPoints(acts, { lt: { pace: 232, hr: 175 } }, NOW), q = (y, m0) => { const w = real.filter(p => { const d = new Date(p.t); return d.getFullYear() === y && d.getMonth() >= m0 && d.getMonth() < m0 + 3; }); return w.length ? C.median(w.map(p => p.v)) : null; };

@@ -21,6 +21,10 @@ const THR = { minSec: 15 * 60, maxSec: 75 * 60, days: 180, hrFrac: .9, hrFb: 157
 // un cran plus vite qu'en continu
 const BLK = { frac: .92, best: 180, minSec: 180, maxSec: 720, minN: 2, minWork: 600, hrWin: 30, lag: 15, bandLo: 10, bandHi: 3, far: 25,
   margin: 4, climb: 15, days: 21, restFb: 50, z45: 300, minMt: 20 * 60, maxMt: 100 * 60, diff: 3, rest: .5 };
+// Seuil calculé sur les séances seuil (demande de Nathan du 29/11/2026) : chaque séance retenue rapproche le seuil de son estimation de 40 %
+// (moyenne pondérée), de 4 s/km au plus ; séance retenue = cardio de fin de bloc de 15 bpm sous le seuil cardio à 3 au-dessus, récup du matin ≥ 45 ;
+// sans séance seuil depuis 6 semaines, retour progressif (4 semaines) vers le seuil tiré du 10 km prédit (base) ; écart > 10 s/km avec la base = signalé.
+const AUTO = { k: .4, step: 4, hrLo: 15, hrHi: 3, ready: 45, stale: 42, back: 28, flag: 10, days: 120, v: 1 };
 // Jauge de reprise
 const GAUGE = { zones: [.8, 1.3, 1.5], acuteDays: 7, chronicDays: 28, resumeKm: 15, bigWeekKm: 25, weeks: 12, scaleMax: 2 };
 const DISTS = { "5k": { l: "5 km", m: 5000 }, "10k": { l: "10 km", m: 10000 }, "hm": { l: "Semi", m: 21097.5 }, "m": { l: "Marathon", m: 42195 } };
@@ -122,9 +126,29 @@ function thrFromBlocks(st, run, rest) {
   return { pace: Math.round(3600 / vT + BLK.margin), raw: 3600 / vb, hr, lthr, n: B.length, work, how: inBand ? "band" : hr < lthr ? "below" : "above" };
 }
 // séances candidates (les plus récentes d'abord) : course dehors des 21 derniers jours, 20 à 100 min, au moins 5 min en zones 4-5
-function blockCands(acts, now = Date.now()) {
-  return acts.filter(a => isRun(a) && !isTapis(a) && a.mt >= BLK.minMt && a.mt <= BLK.maxMt && T(a) <= now && now - T(a) <= BLK.days * DAY && a.hz && (a.hz[3] || 0) + (a.hz[4] || 0) >= BLK.z45)
+function blockCands(acts, now = Date.now(), days = BLK.days) {
+  return acts.filter(a => isRun(a) && !isTapis(a) && a.mt >= BLK.minMt && a.mt <= BLK.maxMt && T(a) <= now && now - T(a) <= days * DAY && a.hz && (a.hz[3] || 0) + (a.hz[4] || 0) >= BLK.z45)
     .sort((x, y) => T(y) - T(x));
+}
+// Seuil calculé : ests = [{ t, id, pace, hr, lthr, ready }] (estimations par séance), base = seuil du 10 km prédit (s/km).
+// { pace, base, n, last, hist: [{ t, id, est, val }], skip: [{ t, id, why }], gap, flag } ou null sans séance retenue
+function thrSeries(ests, base, now = Date.now()) {
+  if (!(base > 0)) return null;
+  const ok = [], skip = [];
+  ests.slice().sort((a, b) => a.t - b.t).forEach(e => {
+    const why = !(e.pace > 0) ? "pas d'estimation" : e.hr < e.lthr - AUTO.hrLo ? "trop facile pour juger du seuil" : e.hr > e.lthr + AUTO.hrHi ? "cardio au-dessus du seuil" : e.ready != null && e.ready < AUTO.ready ? `récup du matin basse (${Math.round(e.ready)})` : null;
+    (why ? skip.push({ t: e.t, id: e.id, why }) : ok.push(e)); });
+  if (!ok.length) return null;
+  let cur = base, last = null; const hist = [];
+  ok.forEach(e => {
+    if (last != null && e.t - last > AUTO.stale * DAY) cur = base;          // longue coupure : on repart du 10 km prédit
+    cur += Math.max(-AUTO.step, Math.min(AUTO.step, AUTO.k * (e.pace - cur)));
+    hist.push({ t: e.t, id: e.id, est: e.pace, val: Math.round(cur) }); last = e.t;
+  });
+  const idle = (now - last) / DAY - AUTO.stale;
+  if (idle > 0) cur += Math.min(1, idle / AUTO.back) * (base - cur);
+  const pace = Math.round(cur), gap = pace - Math.round(base);
+  return { pace, base: Math.round(base), n: ok.length, last, hist, skip, gap, flag: Math.abs(gap) > AUTO.flag, v: AUTO.v };
 }
 // Saisie « m:ss » de l'allure seuil : { ok, sec } ou { ok: false, msg }
 function parsePace(str) {
@@ -288,16 +312,17 @@ function plotEff(P, acts) {
 }
 function blkThr(P, acts) {
   const now = Date.now(), cp = window.Charge.params(), g = P && P.lt && P.lt.pace ? P.lt : null, own = thrOwn(), eff = thrFromEfforts(acts, P, now), pred = thrFromPrediction(P);
-  const used = cp.runPace ? `<b>${paceT(cp.runPace)} /km</b> · ${own ? "ton réglage (runThrPace)" : "seuil Garmin"}${!own && g && g.d ? ` mesuré le ${dLong(dayMs(g.d))}` : ""}` : `aucune : la charge course est estimée à la fréquence cardiaque`;
+  const SRC = { own: "ton réglage à la main", auto: "calculée sur tes séances seuil", pred: "tirée de ton 10 km prédit par Garmin", lt: "seuil Garmin" };
+  const used = cp.runPace ? `<b>${paceT(cp.runPace)} /km</b> · ${SRC[cp.runSrc] || ""}` : `aucune : la charge course est estimée à la fréquence cardiaque`;
   const row = (l, v, sub, btn) => `<div class="crsrc"><div><span class="crl">${l}</span><b>${v}</b></div><div class="crs">${sub}</div>${btn || ""}</div>`;
   let rows = row("Garmin", g ? `${paceT(g.pace)} /km` : "–", g ? `seuil lactique${g.hr ? ` · FC ${nf(g.hr)} bpm` : ""}${g.d ? ` · ${dLong(dayMs(g.d))}` : ""}` : "pas de seuil mesuré par la montre");
   if (eff) rows += row("Tes efforts", `${paceT(eff.pace)} /km`, `<button class="lnk" data-bilan="${eff.a.id}">${esc(eff.a.n)}</button> · ${dLong(T(eff.a))} · ${nf(eff.a.km, 1)} km en ${timeT(eff.a.mt)}, FC ${nf(eff.a.hr)} bpm (Riegel, 60 min)${eff.stale ? `<br><span class="crwarn">Effort ancien : refais un test.</span> <span>30 min à fond régulier : l'allure des 20 dernières minutes ≈ ton seuil.</span>` : ""}`, `<button class="btn crbtn" data-use="${Math.round(eff.pace)}">Utiliser</button>`);
   else rows += row("Tes efforts", "–", `aucune sortie de 15 à 75 min avec cardio ≥ ${nf(Math.round(thrMinHr(P)))} bpm sur les 6 derniers mois.<br><span>30 min à fond régulier : l'allure des 20 dernières minutes ≈ ton seuil.</span>`);
   if (blockCands(acts, now).length) rows += `<div id="crBlk"></div>`;
   if (pred) rows += row("Prédictions Garmin", `${paceT(pred.pace)} /km`, `d'après ton 10 km prédit en ${timeT(pred.t)}${pred.d ? ` · ${dLong(dayMs(pred.d))}` : ""} (Riegel, 60 min)`, `<button class="btn crbtn" data-use="${Math.round(pred.pace)}">Utiliser</button>`);
-  return `<div class="pg-box pg-wide" id="crThr"><h4>Allure seuil <small>la référence de ta charge course (rTSS)</small></h4>
+  return `<div class="pg-box pg-wide" id="crThr"><h4>Allure seuil <small>la référence des allures de tes séances et de ta charge course</small></h4>
     <p class="crused">Utilisée en ce moment : ${used}</p><div class="crsrcs">${rows}</div>
-    <form class="crown" autocomplete="off"><label>Ta valeur <input type="text" inputmode="numeric" class="crin" placeholder="m:ss" size="6" maxlength="5" aria-label="Allure seuil au format m:ss par km"></label><button class="btn crbtn" type="submit">Enregistrer</button>${own ? `<button class="btn crbtn" type="button" data-garmin>Revenir à Garmin</button>` : ""}</form>
+    <form class="crown" autocomplete="off"><label>Ta valeur <input type="text" inputmode="numeric" class="crin" placeholder="m:ss" size="6" maxlength="5" aria-label="Allure seuil au format m:ss par km"></label><button class="btn crbtn" type="submit">Enregistrer</button>${own ? `<button class="btn crbtn" type="button" data-garmin>Revenir au calcul</button>` : ""}</form>
     <p class="note crmsg" role="status">${C.msg || ""}</p>
     <p class="note">${window.Sync && window.Sync.configured && window.Sync.configured() ? "Ce réglage suit tes autres appareils (synchro activée)." : "Ce réglage reste sur cet appareil (active la synchro pour qu'il suive l'iPhone et le PC)."}</p></div>`;
 }
@@ -328,18 +353,18 @@ function blkIndic(P) {
 
 // ------------------------------------------------------------------ Seuil d'après une séance seuil (bilan de séance et carte)
 // seuil d'où partent les allures des séances clés aujourd'hui (seances.js) : réglage à la main, sinon 10 km prédit par Garmin…
-function keyT(P) { const Se = window.Seances; if (!Se || !Se.paces) return null; P = P || {}; return Se.paces(Se.source({ own: thrOwn(), races: P.races, lt: P.lt })).T; }
+function keyT(P) { const Se = window.Seances; if (!Se || !Se.paces) return null; P = P || {}; return Se.paces(Se.source({ own: thrOwn(), auto: window.Charge.runAuto(), races: P.races, lt: P.lt })).T; }
 const restHr = () => { const z = prof().hrZones; return z && z.rest > 30 && z.rest < 90 ? z.rest : null; };
 function blockEst(st) { const P = runP(); return thrFromBlocks(st, P, restHr()); }
 // phrase + bouton : rien si l'écart avec le seuil des séances est sous 3 s/km ; bouton seulement pour une séance récente
 function blockLine(e, a, now = Date.now()) {
-  const cur = keyT(runP()), recent = a && now - T(a) <= BLK.days * DAY, gap = cur != null ? e.pace - cur : null;
+  const cur = keyT(runP()), gap = cur != null ? e.pace - cur : null;
   const hrTxt = e.how === "band" ? `ton seuil cardio étant ${nf(e.lthr)} bpm, c'était ton seuil` : e.how === "below" ? `sous ton seuil cardio (${nf(e.lthr)} bpm) : ramené à ce seuil` : `au-dessus de ton seuil cardio (${nf(e.lthr)} bpm) : ramené à ce seuil`;
   let txt = `${e.n} blocs (${timeT(e.work)} d'effort) à ${paceT(e.raw)} /km, cardio jusqu'à ${nf(e.hr)} bpm, ${hrTxt}. Seuil estimé : <b>${paceT(e.pace)} /km</b> (des blocs courts coupés de trot se courent ${BLK.margin} s plus vite qu'en continu).`;
   if (gap == null) return txt;
-  if (Math.abs(gap) < BLK.diff) return `${txt} C'est le seuil de tes allures de séance (${paceT(cur)} /km) : rien à changer.`;
-  txt += ` Tes allures de séance partent aujourd'hui d'un seuil à ${paceT(cur)} /km, ${gap < 0 ? "plus lent" : "plus rapide"} de ${Math.abs(Math.round(gap))} s.`;
-  return recent ? `${txt} <button class="btn crbtn" data-thruse="${e.pace}">Utiliser ${paceT(e.pace)}</button>` : `${txt} Séance de plus de 3 semaines : refais une séance seuil avant de changer.`;
+  if (Math.abs(gap) < BLK.diff) return `${txt} C'est ton seuil actuel (${paceT(cur)} /km).`;
+  txt += ` Ton seuil actuel : ${paceT(cur)} /km, ${gap < 0 ? "plus lent" : "plus rapide"} de ${Math.abs(Math.round(gap))} s.`;
+  return `${txt} Elle compte dans ton seuil calculé (Plan › CAP), qui suit tes séances seuil.`;
 }
 // bouton « Utiliser » hors de la carte (bilan de séance) : enregistre, prévient et recalcule l'onglet Activités s'il est ouvert
 function bindUse(root) {
@@ -366,6 +391,64 @@ async function fillBlk(box, acts) {
   el.remove();
 }
 
+// ------------------------------------------------------------------ Seuil calculé (runThrAuto)
+// Estimations par séance gardées sur l'appareil (runThrEst, clé = id + seuil cardio) : chaque flux n'est lu qu'une fois.
+// Tout part des fichiers publiés (flux, activités, récup) : deux appareils calculent le même seuil, rien à synchroniser.
+const K_EST = "runThrEst", K_AUTO = "runThrAuto";
+const jget = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+const jset = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+function baseOf(P) {   // seuil tiré du 10 km prédit (formules de Daniels, comme les séances clés), sinon seuil Garmin
+  const Se = window.Seances; P = P || {};
+  if (Se && Se.source) { const src = Se.source({ races: P.races }); if (src.how === "10k" || src.how === "5k") return { pace: Se.paces(src).T, txt: src.txt }; }
+  const lt = num(ltOf(P).pace); return lt ? { pace: lt, txt: "ton seuil Garmin" } : null;
+}
+function readyOn(t) {
+  const R = window.Recup; if (!R || !R.days || !R.recoScore) return null;
+  const k = window.Charge.ymd(new Date(t)), d = R.days.find(x => x.d === k);
+  return d && (d.sl || d.tr != null) ? R.recoScore(d).score : null;
+}
+let autoBusy = null;
+async function autoRefresh() {
+  if (autoBusy) return autoBusy;
+  const run = async () => {
+    if (!(window.Recup && window.Recup.data) || !window.Bilan || !window.Bilan.stream || !(S.all || []).length) return false;
+    const P = runP(), lthr = num(ltOf(P).hr), B = baseOf(P); if (!lthr || !B) return false;
+    const cache = jget(K_EST) || {}, ests = [];
+    for (const a of blockCands(S.all, Date.now(), AUTO.days)) {
+      const key = `${a.id}:${lthr}:${AUTO.v}`;
+      if (!(key in cache)) { const st = await window.Bilan.stream(a.id); if (st === undefined) continue; const e = st && blockEst(st); cache[key] = e ? { pace: e.pace, hr: Math.round(e.hr) } : 0; }
+      const e = cache[key]; if (e) ests.push({ t: T(a), id: a.id, pace: e.pace, hr: e.hr, lthr, ready: readyOn(T(a)) });
+    }
+    jset(K_EST, Object.fromEntries(Object.entries(cache).slice(-60)));
+    const R = thrSeries(ests, B.pace), old = jget(K_AUTO);
+    if (R) R.baseTxt = B.txt;
+    jset(K_AUTO, R);
+    return JSON.stringify(old && { p: old.pace, h: old.hist, s: old.skip }) !== JSON.stringify(R && { p: R.pace, h: R.hist, s: R.skip });
+  };
+  autoBusy = run().catch(e => { console.error(e); return false; }).finally(() => { autoBusy = null; });
+  return autoBusy;
+}
+// une fois les activités et le profil chargés : seuil recalculé ; s'il change, l'onglet ouvert est redessiné (charge, allures)
+document.addEventListener("velo:loaded", () => {
+  const go = () => autoRefresh().then(ch => { if (ch && window.Nav) window.Nav.apply(); });
+  if (window.loadProfile) window.loadProfile().then(ok => ok && go()); else go();
+});
+// historique du seuil calculé : phrase, contrôle avec le 10 km prédit, une ligne par séance retenue ou écartée
+function blkAuto() {
+  const A = jget(K_AUTO), own = thrOwn(), acts = new Map((S.all || []).map(a => [a.id, a]));
+  const head = `<h4>Ton seuil calculé <small>mis à jour à chaque séance seuil</small></h4>`;
+  const how = `<p class="note">Chaque séance seuil retenue rapproche ton seuil de son estimation (40 %, ${AUTO.step} s/km au plus par séance). Retenue si le cardio de fin de bloc est entre ${AUTO.hrLo} bpm sous ton seuil cardio et ${AUTO.hrHi} au-dessus, et la récup du matin à ${AUTO.ready} ou plus. Sans séance seuil pendant 6 semaines, il revient doucement vers ton 10 km prédit.</p>`;
+  if (!A) return `<div class="pg-box pg-wide" id="crAuto">${head}<p class="bm-p">Pas encore de séance seuil retenue : ton seuil vient de ton 10 km prédit par Garmin. Il se calculera dès ta prochaine séance seuil (blocs de 4 min, récup courte).</p>${how}</div>`;
+  const nm = id => { const a = acts.get(id); return a ? `<button class="lnk" data-bilan="${id}">${esc(a.n)}</button>` : "séance"; };
+  const rows = A.hist.map(h => ({ t: h.t, html: `<tr><td>${dShort(h.t)}</td><td>${nm(h.id)}</td><td>${paceT(h.est)}</td><td><b>${paceT(h.val)}</b></td></tr>` }))
+    .concat((A.skip || []).map(h => ({ t: h.t, html: `<tr class="crskip"><td>${dShort(h.t)}</td><td>${nm(h.id)}</td><td colspan="2">écartée : ${esc(h.why)}</td></tr>` })))
+    .sort((a, b) => b.t - a.t).map(r => r.html).join("");
+  const ctl = A.flag ? `<span class="crwarn">Écart de ${Math.abs(A.gap)} s/km avec ton 10 km prédit (seuil attendu ${paceT(A.base)}) : à confirmer par un test de 30 min.</span>` : `Cohérent avec ton 10 km prédit (seuil attendu ${paceT(A.base)}, écart ${A.gap > 0 ? "+" : A.gap < 0 ? "−" : ""}${Math.abs(A.gap)} s).`;
+  return `<div class="pg-box pg-wide" id="crAuto">${head}
+    <p class="bm-p">Seuil calculé : <b>${paceT(A.pace)} /km</b> sur ${A.n} séance${A.n > 1 ? "s" : ""} seuil (dernière le ${dLong(A.last)}). ${ctl}${own ? ` <b>Ton réglage à la main (${paceT(own)}) passe avant</b> : « Revenir au calcul » pour le suivre.` : ""}</p>
+    <table class="crauto"><thead><tr><th>Date</th><th>Séance</th><th>Estimation</th><th>Seuil après</th></tr></thead><tbody>${rows}</tbody></table>${how}</div>`;
+}
+
 // ------------------------------------------------------------------ Rendu de la carte
 function render(box) {
   box = box || document.getElementById("progCourseBody"); if (!box) return;
@@ -388,8 +471,9 @@ function renderThr(box, after) {
   if (!box || !(window.Recup && window.Recup.data)) return;
   box._after = after; box._thr = true;
   const P = runP(), acts = S.all || [];
-  box.innerHTML = `<div class="pg-grid crcard">${blkThr(P, acts)}${blkGauge(acts)}</div>`;
+  box.innerHTML = `<div class="pg-grid crcard">${blkAuto()}${blkThr(P, acts)}${blkGauge(acts)}</div>`;
   bind(box, P);
+  if (!renderThr.done) { renderThr.done = true; autoRefresh().then(ch => { if (ch && after) after(); }); }
   if (box.querySelector("#crBlk")) fillBlk(box, acts);
 }
 function bind(box, P) {
@@ -398,7 +482,7 @@ function bind(box, P) {
   box.querySelectorAll("[data-bilan]").forEach(b => b.onclick = () => window.Bilan && window.Bilan.open(+b.dataset.bilan));
   const apply = (sec, what) => {   // la charge course change : on recalcule tout l'onglet (rTSS), Forme / Récup / Plan se recalculent à leur ouverture
     setThr(sec);
-    C.msg = sec == null ? "Retour au seuil Garmin. La charge course est recalculée : Forme, Récup et Plan suivent." : `Allure seuil réglée sur ${paceT(sec)} /km (${what}). La charge course est recalculée : Forme, Récup et Plan suivent.`;
+    C.msg = sec == null ? "Retour au seuil calculé. La charge course est recalculée : Forme, Récup et Plan suivent." : `Allure seuil réglée sur ${paceT(sec)} /km (${what}). La charge course est recalculée : Forme, Récup et Plan suivent.`;
     if (box._after) box._after(); else if (window.render) window.render(); else again();
   };
   box.querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
@@ -411,5 +495,5 @@ function bind(box, P) {
   if (f) f.onsubmit = e => { e.preventDefault(); const r = parsePace(f.querySelector(".crin").value); if (!r.ok) { box.querySelector(".crmsg").textContent = r.msg; C.msg = r.msg; return; } apply(r.sec, "saisie"); };
 }
 
-window.Course = { render, renderThr, blockEst, blockLine, bindUse, _: { setThr, thrOwn, thrItem, riegelD60, paceOfD60, effPoints, median, medianAt, medianSeries, effChange, effRecent, thrFromEfforts, thrFromPrediction, workBlocks, thrFromBlocks, blockCands, blockLine, keyT, BLK, parsePace, histSeries, valueAt, variation, weeklyKm, gauge, gaugeZone, seriesVar, mondayOf, EFF, THR, GAUGE, RIEGEL } };
+window.Course = { render, renderThr, autoRefresh, AUTO, blockEst, blockLine, bindUse, _: { setThr, thrOwn, thrItem, riegelD60, paceOfD60, effPoints, median, medianAt, medianSeries, effChange, effRecent, thrFromEfforts, thrFromPrediction, workBlocks, thrFromBlocks, blockCands, blockLine, keyT, thrSeries, AUTO, BLK, parsePace, histSeries, valueAt, variation, weeklyKm, gauge, gaugeZone, seriesVar, mondayOf, EFF, THR, GAUGE, RIEGEL } };
 })();

@@ -33,12 +33,25 @@ const RUN_PACE_RANGE = [180, 480];   // allure seuil acceptée pour le réglage 
 //  - course : runPace = allure au seuil lactique en s/km, runHr = FC au seuil lactique (profile.run.lt).
 //    Le réglage de secours runThrPace (localStorage, 180 à 480 s/km) remplace l'allure Garmin. Aucune interface pour l'instant.
 //    lt est UNE valeur (le seuil actuel, pas d'historique) : toute la charge passée est calculée avec ce seuil.
+// Seuil course calculé sur les séances seuil (course.js, autoRefresh) : { pace, n, last, hist, base, … } gardé en localStorage (runThrAuto),
+// relu ici pour que la charge, les allures des séances clés et l'affichage partent du même seuil (demande de Nathan du 29/11/2026)
+const inRange = v => v >= RUN_PACE_RANGE[0] && v <= RUN_PACE_RANGE[1];
+function runAuto() {
+  let o = null; try { o = JSON.parse(localStorage.getItem("runThrAuto")); } catch (e) {}
+  return o && inRange(+o.pace) && o.n > 0 ? o : null;
+}
+// Ordre (un seul seuil pour tout) : réglage à la main (runThrPace) > calculé sur tes séances seuil > 10 km prédit par Garmin (Daniels, seances.js)
+// > seuil lactique Garmin. L'allure du seuil Garmin était plus rapide que l'allure 10 km prédite : elle ne sert plus qu'en dernier recours.
 function params() {
   const p = (window.Recup && window.Recup.data && window.Recup.data.profile) || {};
   let own = 0, thr = 0; try { own = +localStorage.getItem("planFtp"); thr = +localStorage.getItem("runThrPace"); } catch (e) {}
-  const lt = (p.run && p.run.lt) || {}, pos = v => typeof v === "number" && isFinite(v) && v > 0 ? v : null;
-  const runPace = thr >= RUN_PACE_RANGE[0] && thr <= RUN_PACE_RANGE[1] ? thr : pos(lt.pace);
-  return { ftp: own || p.ftp || 250, lthr: (p.hrZones && p.hrZones.lthr) || 165, runPace, runHr: pos(lt.hr) };
+  const lt = (p.run && p.run.lt) || {}, pos = v => typeof v === "number" && isFinite(v) && v > 0 ? v : null, A = runAuto(), Se = window.Seances;
+  let runPace = null, runSrc = null;
+  if (inRange(thr)) { runPace = thr; runSrc = "own"; }
+  else if (A) { runPace = +A.pace; runSrc = "auto"; }
+  else if (Se && Se.source && p.run && p.run.races) { const src = Se.source({ races: p.run.races }); if (src.how === "10k" || src.how === "5k") { runPace = Se.paces(src).T; runSrc = "pred"; } }
+  if (runPace == null && pos(lt.pace)) { runPace = pos(lt.pace); runSrc = "lt"; }
+  return { ftp: own || p.ftp || 250, lthr: (p.hrZones && p.hrZones.lthr) || 165, runPace, runSrc, runHr: pos(lt.hr) };
 }
 
 // Intensité d'une course (IF) : vitesse « à plat équivalent » rapportée à la vitesse au seuil lactique ; null si on ne peut pas.
@@ -101,5 +114,5 @@ function fatiguePart(dt, acts = all()) {
   return { ratio, total, days, score: Math.round(clamp(100 - 35 * Math.max(0, ratio - .6), 0, 100)) };
 }
 
-window.Charge = { RUN_TYPES, RUN_CLIMB, RUN_PACE_RANGE, FAT_W, sportOf, params, tssOf, dayLoads, dayLoadsBySport, dayLoad, series, fitness, loadPart, fatiguePart, ymd, mondayOf, daysAgo };
+window.Charge = { runAuto, RUN_TYPES, RUN_CLIMB, RUN_PACE_RANGE, FAT_W, sportOf, params, tssOf, dayLoads, dayLoadsBySport, dayLoad, series, fitness, loadPart, fatiguePart, ymd, mondayOf, daysAgo };
 })();
