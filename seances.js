@@ -213,23 +213,29 @@ const ymdOf = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.g
 // en dates du calendrier (AAAA-MM-JJ) : un calcul en millisecondes perdait une heure le dimanche du passage à l'heure d'hiver
 const addD = (s, n) => { const [y, m, d] = s.split("-").map(Number); return ymdOf(new Date(y, m - 1, d + n, 12)); };
 function inWin(mon, today) { return addD(mon, 6) >= today && mon < addD(today, 8); }
+// course structurée ajoutée à la main dans le Plan (« own:<jour> ») : envoyée tant que son jour n'est pas passé, 8 jours à l'avance au plus
+const isOwn = m => m.startsWith("own:"), idOf = m => isOwn(m) ? m : "key:" + m;
+const useful = (m, today) => isOwn(m) ? m.slice(4) >= today && m.slice(4) < addD(today, 8) : inWin(m, today);
 // éléments à envoyer : ce qui diffère de la Sheet pour les semaines utiles (le passé ne bouge jamais)
 function diff(wanted, server, today, now = Date.now()) {
   if (!wanted || !server) return [];
   const out = [];
-  for (const m of new Set([...Object.keys(wanted), ...Object.keys(server)])) { if (!inWin(m, today)) continue;
-    const w = wanted[m] || null; if (fp(w) !== (server[m] || null)) out.push({ id: "key:" + m, ts: now, v: w }); }
+  for (const m of new Set([...Object.keys(wanted), ...Object.keys(server)])) { if (!useful(m, today)) continue;
+    const w = wanted[m] || null; if (fp(w) !== (server[m] || null)) out.push({ id: idOf(m), ts: now, v: w }); }
   return out;
 }
 function flush() { if (!window.Sync || !Sync.configured() || !want) return; const items = diff(want.items, srv(), want.today); if (items.length) Sync.push(COL, items); }
 function register() {
   if (registered || !window.Sync) return; registered = true;
-  Sync.register(COL, { local: () => [], apply(items) { const m = {}; items.forEach(it => { const d = /^key:(\d{4}-\d\d-\d\d)$/.exec(it.id); if (d) m[d[1]] = fp(it.v); }); ls.set(K_SRV, m); flush(); } });
+  Sync.register(COL, { local: () => [], apply(items) { const m = {}; items.forEach(it => { const d = /^key:(\d{4}-\d\d-\d\d)$/.exec(it.id); if (d) m[d[1]] = fp(it.v); else if (/^own:\d{4}-\d\d-\d\d$/.test(it.id)) m[it.id] = fp(it.v); }); ls.set(K_SRV, m); flush(); } });
 }
-// le Plan donne ses séances clés : [{ mon, spec, days, done }] (semaine en cours et suivante) ; une semaine absente = pas de séance clé
-function offer(today, weeks) {
+// le Plan donne ses séances clés : [{ mon, spec, days, done }] (semaine en cours et suivante) ; une semaine absente = pas de séance clé.
+// own : courses structurées ajoutées à la main [{ date, spec }] (demande de Nathan du 29/11/2026) : même collection, id « own:<jour> »,
+// mon = days[0] = le jour (le workflow les traite comme une semaine d'un seul jour conseillé) ; une course retirée = null.
+function offer(today, weeks, own = []) {
   const items = {};
   weeks.forEach(x => { if (x && x.spec) items[x.mon] = { mon: x.mon, days: x.days || [], done: !!x.done, ...x.spec, sig: sig(x.spec) }; });
+  own.forEach(x => { if (x && x.spec && x.date >= today) items["own:" + x.date] = { mon: x.date, days: [x.date], done: false, ...x.spec, sig: sig(x.spec) }; });
   want = { today, items }; register(); flush();
 }
 // état côté Garmin écrit par le workflow (data/montre.json), lu une fois par page
@@ -308,6 +314,6 @@ let runTableHtml = () => "";
 
 window.Seances = { LADDERS, NAME, KEY, stepL, fullMin, build, source, paces, fit, fileName, download, sig, offer, status, loadState, cardHtml,
   setTable: f => { runTableHtml = f; },
-  _: { vdot, raceTime, paceAt, velOf, PCT, TOL, CAP, NMIN, total, diff, inWin, fp, answer, fmtPace, is3030, srv: () => srv() } };
+  _: { vdot, raceTime, paceAt, velOf, PCT, TOL, CAP, NMIN, total, diff, inWin, useful, fp, answer, fmtPace, is3030, srv: () => srv() } };
 if (window.Sync) register(); else addEventListener("DOMContentLoaded", register);
 })();

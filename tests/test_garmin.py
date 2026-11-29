@@ -693,6 +693,24 @@ class Montre(unittest.TestCase):
         st7 = mt.sync_watch(api, [], st6, "2026-12-20")
         self.assertNotIn(mon, st7["w"])
 
+    def test_course_ajoutee_a_la_main(self):
+        # own:<jour> : course structurée ajoutée à la main dans le Plan, mise au calendrier ce jour-là, à côté de la séance clé de la semaine
+        api, day = _WatchApi(), "2026-11-29"
+        own = dict(_wk(0, day, [day]), id="own:" + day)
+        st = mt.sync_watch(api, [own, _wk(1, "2026-11-30", ["2026-11-30"])], {"v": 1, "w": {}}, day)
+        self.assertEqual(st["w"]["own:" + day]["date"], day)
+        self.assertEqual(st["w"]["2026-11-30"]["date"], "2026-11-30", "la séance clé de la semaine n'est pas touchée")
+        bad = dict(_wk(0, day, [day, "2026-11-30"]), id="own:" + day)
+        self.assertEqual(mt.wanted([bad])[1], ["own:" + day], "une course ajoutée n'a qu'un jour")
+        # retirée du Plan : retirée de Garmin
+        wid = st["w"]["own:" + day]["id"]
+        st2 = mt.sync_watch(api, [{"id": "own:" + day, "v": None}], st, day)
+        self.assertNotIn("own:" + day, st2["w"])
+        self.assertIn(("del", wid), api.calls)
+        # 3 semaines après : l'entrée quitte l'état
+        st3 = mt.sync_watch(api, [], mt.sync_watch(_WatchApi(), [own], {"v": 1, "w": {}}, day), "2026-12-20")
+        self.assertEqual(st3["w"], {})
+
     def test_erreur_garmin_garde_l_etat(self):
         api = _WatchApi(fail_on="upload")
         st = mt.sync_watch(api, [_wk(0, "2026-11-23", ["2026-11-25"])], {"v": 1, "w": {}}, "2026-11-24")

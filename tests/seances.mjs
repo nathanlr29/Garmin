@@ -93,6 +93,12 @@ assert.equal(X.diff({ "2026-11-23": wv("2026-11-23", cur.days, true) }, { "2026-
 assert.equal(X.diff({ "2026-11-23": cur }, null, today).length, 0, "Sheet jamais lue sur cet appareil : on attend");
 assert.ok(X.inWin("2027-10-25", "2027-10-31"), "dimanche du passage à l'heure d'hiver : la semaine est encore utile");
 assert.ok(X.inWin("2026-11-23", today) && X.inWin("2026-11-30", today) && !X.inWin("2026-12-07", "2026-11-24") && !X.inWin("2026-11-16", today));
+// course structurée ajoutée à la main (own:<jour>) : envoyée tant que son jour n'est pas passé, retirée = null
+const own = { mon: "2026-11-29", days: ["2026-11-29"], done: false, ...spec1, sig: S.sig(spec1) };
+d = X.diff({ "own:2026-11-29": own }, { "own:2026-11-20": "x" }, today, 5);
+assert.equal(JSON.stringify(d), JSON.stringify([{ id: "own:2026-11-29", ts: 5, v: own }]), "course ajoutée à la main : envoyée, une course passée jamais touchée");
+assert.equal(JSON.stringify(X.diff({}, { "own:2026-11-29": X.fp(own) }, today, 5)), JSON.stringify([{ id: "own:2026-11-29", ts: 5, v: null }]), "course retirée : null");
+assert.ok(X.useful("own:2026-11-24", today) && !X.useful("own:2026-11-23", today) && !X.useful("own:2026-12-02", today), "fenêtre d'une course ajoutée : de son jour à 8 jours");
 assert.equal(cur.sig, S.sig(spec1), "l'empreinte ne porte que sur la séance : changer de jour ne recrée pas la séance chez Garmin");
 
 // ------------------------------------------------------------------ 6. État côté Garmin et carte

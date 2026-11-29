@@ -1022,10 +1022,11 @@ function runPal(it) {
   return `<p class="sg">Palier #${k + 1} fait. ${e ? `${e.ok ? `<b>Réussi ✓</b>${k < N - 1 ? ` : la prochaine passe au #${k + 2}.` : " : dernier palier."}` : "<b>À refaire</b> : la prochaine reprend ce palier."} <button class="lnk" data-pal="${d}:${r.t}:${k}:x">Changer</button>`
     : `Toutes les répétitions tenues à l'allure (ou à l'effort), sans finir à bloc ni douleur au tibia ? <button class="btn2 primary" data-pal="${d}:${r.t}:${k}:1">Réussi</button> <button class="btn2" data-pal="${d}:${r.t}:${k}:0">À refaire</button>`}</p>`;
 }
-// course ajoutée à la main avec une séance clé : son fichier .fit (la séance clé de la semaine, elle, part toute seule sur la montre)
+// course structurée : état côté Garmin (ajoutée à la main : elle part sur la montre comme la séance clé de la semaine) et son fichier .fit
 function runWatch(it) {
   const r = it.run; if (!r.w.spec || r.st !== "plan") return "";
-  return `<div class="kwline"><button class="btn2" data-kfitd="${ymd(it.date)}">Fichier pour la montre (.fit)</button></div>`;
+  const st = r.own && window.Seances && ymd(it.date) >= ymd(new Date()) ? Seances.status("own:" + ymd(it.date), r.w.spec) : null;
+  return `<div class="kwline">${st ? `<p class="note">${esc(st.k === "ok" ? `Sur ta montre comme séance du jour, ${st.date === ymd(new Date()) ? "aujourd'hui" : "le " + st.date.slice(8) + "/" + st.date.slice(5, 7)}.` : st.txt)}</p>` : ""}<button class="btn2" data-kfitd="${ymd(it.date)}">Fichier pour la montre (.fit)</button></div>`;
 }
 function runDetail(W, it) {
   const r = it.run;
@@ -1300,13 +1301,15 @@ function weekKey(W) {
 function keyWeeks(Wc) {
   if (!window.Seances || !Wc) return { cur: null, next: null };
   const nextMon = addDays(Wc.mon, 7), Wn = PS.W && +PS.W.mon === +nextMon ? PS.W : withWorkouts(effective(nextMon, cfgFor(nextMon), ctxFor(nextMon, fitness(), readiness())));
-  return { cur: weekKey(Wc), next: weekKey(Wn) };
+  // courses structurées ajoutées à la main (lignes droites, côtes, seuil, VO2max, allure semi) : elles partent aussi sur la montre
+  const own = [Wc, Wn].flatMap(W => W.items.filter(it => it.run && it.run.own && it.run.st !== "missed" && it.run.w && it.run.w.spec).map(it => ({ date: ymd(it.date), spec: it.run.w.spec })));
+  return { cur: weekKey(Wc), next: weekKey(Wn), own };
 }
 function offerWatch(KW) {
   // activités pas encore chargées (ou fichier en échec) : rien n'est envoyé, sinon la Sheet recevrait « pas de séance clé » et le workflow la retirerait
   if (!(S.all || []).length) return;
   // « faite » ici = validée sur le site ; faite en suivant la séance de la montre, le workflow le voit lui-même (associatedActivityId)
-  try { Seances.offer(ymd(new Date()), [KW.cur, KW.next].filter(Boolean).map(x => ({ mon: x.mon, spec: x.w.spec, days: x.days, done: !!x.done }))); } catch (e) { console.error(e); }
+  try { Seances.offer(ymd(new Date()), [KW.cur, KW.next].filter(Boolean).map(x => ({ mon: x.mon, spec: x.w.spec, days: x.days, done: !!x.done })), KW.own || []); } catch (e) { console.error(e); }
 }
 function renderKey(Wc, KW) {
   if (!window.Seances) return "";

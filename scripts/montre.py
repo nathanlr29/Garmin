@@ -209,13 +209,14 @@ def wanted(items):
     """Séances de la Sheet par semaine : { lundi: v | None } ; les illisibles à part. Pure, testée."""
     want, bad = {}, []
     for it in items:
-        m = re.match(r"^key:(\d{4}-\d\d-\d\d)$", str(it.get("id", "")))
+        # key:<lundi> = séance clé de la semaine ; own:<jour> = course structurée ajoutée à la main dans le Plan (un seul jour)
+        m = re.match(r"^(key|own):(\d{4}-\d\d-\d\d)$", str(it.get("id", "")))
         if not m:
             continue
-        mon, v = m.group(1), it.get("v")
+        mon, v = (m.group(2) if m.group(1) == "key" else f"own:{m.group(2)}"), it.get("v")
         if v is None:
             want[mon] = None
-        elif valid(v, mon) and v.get("sig") == sig(v):
+        elif valid(v, mon[-10:]) and v.get("sig") == sig(v) and (m.group(1) == "key" or v["days"] == [mon[-10:]]):
             want[mon] = v
         else:
             bad.append(mon)
@@ -232,7 +233,8 @@ def sync_watch(api, items, state, today):
     old = (date.fromisoformat(today) - timedelta(days=KEEP)).isoformat()
     try:
         for mon in sorted(set(W) | set(want)):
-            sun = (date.fromisoformat(mon) + timedelta(days=6)).isoformat()
+            # own:<jour> : course d'un jour, gardée comme une semaine (même délai avant suppression)
+            sun = (date.fromisoformat(mon[-10:]) + timedelta(days=6)).isoformat()
             e = W.get(mon)
             if sun < old:                                   # vieille semaine : la séance quitte la bibliothèque Garmin
                 if e:
