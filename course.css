@@ -47,3 +47,9 @@
 .crauto th{text-align:left;font-weight:600;color:var(--muted);padding:4px 6px 4px 0;border-bottom:1px solid var(--line)}
 .crauto td{padding:6px 6px 6px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 .crauto tr.crskip td{color:var(--muted)}
+.crauto tr.crtest td{font-weight:600}
+.crtestf{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.crtestf summary{cursor:pointer;font-weight:600;color:var(--accent-ink)}
+.crtform{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin:10px 0 4px}
+.crtform label{display:grid;gap:3px;font-size:13px;color:var(--muted)}
+.crtform input{width:auto}

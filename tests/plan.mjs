@@ -356,13 +356,13 @@ const near = (x, y, e, m) => assert.ok(Math.abs(x - y) <= e, `${m} : ${x} ≠ ${
   assert.deepEqual(R6.filter(t => TY[t].hard), ["rthr", "rvo2"]);
   const thr = 240, W = Object.fromEntries(R6.map(t => [t, RUN.build(t, 60, thr)]));
   R6.forEach(t => { assert.equal(W[t].tss, Math.round(RUN.RUN_IF[t] ** 2 * 100), `charge de ${t} = h × IF² × 100`); assert.ok(W[t].title && W[t].goal && W[t].km > 5); assert.ok(W[t].steps.reduce((a, s) => a + s.d, 0) <= 3601); });
-  assert.deepEqual(Object.values(RUN.RUN_IF), [.65, .68, .7, .88, .97, 1.08, .82]);
+  assert.deepEqual(Object.values(RUN.RUN_IF), [.65, .68, .7, .88, .97, 1.08, .82, .85]);
   near(W.rfoot.steps[1].pace, thr * 1.28, 1e-9, "footing = 1,28 × l'allure seuil");
   const mainPace = t => W[t].steps.find(s => s.n || /Footing|Sortie/.test(s.label)).pace, v = p => thr / p;
   assert.ok(v(mainPace("rtempo")) >= .93 && v(mainPace("rtempo")) < .995, "tempo = allure semi, un cran sous le seuil (Daniels : ≈ 97 % de la vitesse seuil)");
   assert.ok(v(mainPace("rthr")) >= .95 && v(mainPace("rthr")) <= 1.02, "seuil en zone 4"); assert.ok(v(mainPace("rvo2")) > 1.02, "VO2max en zone 5");
   assert.ok(v(mainPace("rlong")) < v(mainPace("rfoot")), "sortie longue plus lente que le footing");
-  assert.match(W.rthr.title, /^Seuil #1 · 3 × 4'$/); assert.match(W.rvo2.title, /^VO2max #1 · 12 × 30\/30$/); assert.ok(W.rthr.key && W.rthr.spec && W.rthr.thr === thr, "séance clé : seances.js, avec sa version montre"); assert.equal(RUN.build("rfoot", 20, thr).steps.reduce((a, s) => a + s.d, 0), 1200);
+  assert.match(W.rthr.title, /^Seuil #1 · 3 × 4'$/); assert.match(W.rvo2.title, /^VO2max #1 · 4 × 3' côte$/); assert.ok(W.rthr.key && W.rthr.spec && W.rthr.thr === thr, "séance clé : seances.js, avec sa version montre"); assert.equal(RUN.build("rfoot", 20, thr).steps.reduce((a, s) => a + s.d, 0), 1200);
   assert.ok(W.rstrides.steps.some(s => s.n === 6 && s.on === 20), "6 lignes droites");
 }
 // ---- 3.7 génération complète : le vélo et la muscu ne changent pas ; invariants sur beaucoup de réglages

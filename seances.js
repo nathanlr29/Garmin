@@ -68,27 +68,45 @@ const range = (p, tol) => [p - tol, p + tol];
 const LADDERS = {
   // seuil court façon norvégienne (demande de Nathan du 25/11/2026) : répétitions de 4 min, 1 min de trot, on ajoute des répétitions
   // (+4 min de seuil par palier) ; la règle des 10 % de Daniels (CAP) coupe le nombre de répétitions tant que le volume de la semaine ne suit pas
-  rthr: [3, 4, 5, 6, 7, 8, 9].map(n => ({ n, on: 240, off: 60 })),
-  rvo2: [{ n: 12, on: 30, off: 30 }, { n: 16, on: 30, off: 30 }, { n: 10, on: 30, off: 30, sets: 2, rs: 180 },
-    { n: 5, on: 120, off: 120 }, { n: 5, on: 180, off: 150 }, { n: 4, on: 240, off: 180 }, { n: 5, on: 240, off: 180 }],
+  // puis, à 9 × 4' (36 min), on allonge les répétitions (demande de Nathan du 29/11/2026 ; Casado et al. 2022 : 5 à 10 min, 1 min de récup)
+  rthr: [3, 4, 5, 6, 7, 8, 9].map(n => ({ n, on: 240, off: 60 })).concat([{ n: 5, on: 360, off: 60 }, { n: 4, on: 480, off: 60 }, { n: 3, on: 600, off: 60 }]),
+  // VO2max (demande de Nathan du 29/11/2026) : répétitions longues en côte par défaut (Helgerud 2007 : 4 × 4 min, faites en montée ; Wen 2019 :
+  // ≥ 2 min et ≥ 15 min d'effort), en alternance avec des 30/15 à plat en séries (Rosenblat 2022 : alterner long et court)
+  rvo2: [{ n: 4, on: 180, hill: 1 }, { n: 10, on: 30, off: 15, sets: 3, rs: 180 }, { n: 4, on: 240, hill: 1 }, { n: 12, on: 30, off: 15, sets: 3, rs: 180 },
+    { n: 5, on: 240, hill: 1 }, { n: 13, on: 30, off: 15, sets: 3, rs: 180 }, { n: 5, on: 300, hill: 1 }],
   rhill: [{ n: 6, on: 10, off: 120 }, { n: 8, on: 10, off: 120 }, { n: 8, on: 45, off: 90 }, { n: 10, on: 45, off: 90 },
     { n: 8, on: 60, off: 120 }, { n: 10, on: 60, off: 120 }, { n: 6, on: 90, off: 150 }],
 };
-const NAME = { rthr: "Seuil", rvo2: "VO2max", rhill: "Côtes", rstrides: "Lignes droites", rtempo: "Allure semi" };
+// séance test : 3 efforts à fond avec 30 min de récup (Galbraith 2014) ; seuil = vitesse critique − 6,5 % (Nixon 2021 : MLSS ≈ 7 % sous la vitesse
+// critique ; 6 % dans une étude de 2012) ; paceOff = allure de chaque effort par rapport au seuil, pour estimer sa durée
+const TEST = { dists: [3600, 2400, 1200], rest: 1800, paceOff: [12, 18, 30], ratio: .935, min: 120, fromPal: 9, everyWk: 9 };
+// vitesse critique par la droite distance = CS × temps + D' (moindres carrés) ; { cs (m/s), dp (m), pace (seuil, s/km) } ou null
+function csFromTest(times) {
+  const pts = TEST.dists.map((m, i) => [+times[i], m]).filter(([t]) => t > 0);
+  if (pts.length < 2) return null;
+  const n = pts.length, mt = pts.reduce((a, p) => a + p[0], 0) / n, md = pts.reduce((a, p) => a + p[1], 0) / n;
+  const cs = pts.reduce((a, p) => a + (p[0] - mt) * (p[1] - md), 0) / pts.reduce((a, p) => a + (p[0] - mt) ** 2, 0), dp = md - cs * mt;
+  if (!(cs > 2.5 && cs < 7) || dp < 0) return null;                     // 2:23 à 6:40 /km, D' positif : sinon les temps sont faux
+  return { cs, dp: Math.round(dp), pace: Math.round(1000 / (cs * TEST.ratio)) };
+}
+const NAME = { rthr: "Seuil", rvo2: "VO2max", rhill: "Côtes", rstrides: "Lignes droites", rtempo: "Allure semi", rtest: "Test seuil" };
 const NMIN = { rthr: 3, rvo2: 3, rhill: 4 };                 // en dessous, la séance n'a plus de sens : on garde ce minimum
 const CAP = { rthr: [.15, 2.7], rvo2: [.08, 1.5] };          // km de qualité ≤ part des km de la semaine, jamais sous le plancher (km) : VO2max 8 % (Daniels),
 // sous le seuil 15 % (Daniels met 10 % à l'allure seuil ; un cran plus lent, les Norvégiens en font bien plus, sur 2 à 3 séances)
-const KEY = new Set(["rstrides", "rtempo", "rthr", "rvo2", "rhill"]);   // séances structurées : celles qui vont sur la montre
-const is3030 = s => s.on <= 30 && s.off === s.on;
+const KEY = new Set(["rstrides", "rtempo", "rthr", "rvo2", "rhill", "rtest"]);   // séances structurées : celles qui vont sur la montre
+const is3030 = s => s.on <= 30;                              // 30/30 ou 30/15 : effort court
+// répétition en côte : la récup est la redescente, au bouton Lap (une côte de 3 à 5 min ne se redescend pas en un temps fixe) ; ≈ 3 min comptées
+const offOf = s => s.hill ? 180 : s.off;
 function stepL(t, k) {
   const s = LADDERS[t][k], set = s.sets ? `${s.sets} × ` : "";
   if (t === "rhill") return `#${k + 1} · ${s.n} × ${fmtD(s.on)} en côte`;
-  if (t === "rvo2" && is3030(s)) return `#${k + 1} · ${set}${s.n} × 30/30`;
+  if (t === "rvo2" && is3030(s)) return `#${k + 1} · ${set}${s.n} × 30/${s.off}`;
+  if (s.hill) return `#${k + 1} · ${s.n} × ${fmtD(s.on)} en côte`;
   return `#${k + 1} · ${s.n} × ${fmtD(s.on)}${t === "rthr" ? " sous le seuil" : ""}`;
 }
 
 // durée naturelle d'un palier (15 min d'échauffement, 10 de retour au calme), arrondie à 5 min : fichier .fit d'un palier hors du Plan
-function fullMin(t, k) { const s = LADDERS[t][k], set = s.sets || 1; return Math.ceil((900 + 600 + set * (s.n * s.on + (s.n - 1) * s.off) + (set - 1) * (s.rs || 0)) / 300) * 5; }
+function fullMin(t, k) { if (t === "rtest") return TEST.min; const s = LADDERS[t][k], set = s.sets || 1; return Math.ceil((900 + 600 + set * (s.n * s.on + (s.n - 1) * offOf(s)) + (set - 1) * (s.rs || 0)) / 300) * 5; }
 
 // ------------------------------------------------------------------ Contenu d'une séance
 // o : { P (allures), k (palier), wkKm (km courus par semaine, 4 dernières semaines), hr (seuil cardio course) }
@@ -101,12 +119,13 @@ function build(type, durMin, o = {}) {
   const row = (d, label, sub, pace, rpe, lohi, x = {}) => S.push({ d, label, sub, v: P.T / (pace || eMid), pace, ...(lohi ? { plo: lohi[0], phi: lohi[1] } : {}), rpe, km: km(d, pace), ...x });
   const L = LADDERS[type], k = L ? clamp(Number.isInteger(o.k) ? o.k : 0, 0, L.length - 1) : null;
   let lastOff = 0, s = L ? { ...L[k] } : null, cut = null, warm = durMin >= 45 ? 900 : 720, cool = durMin >= 45 ? 600 : 480;
-  const sets = () => (s.sets || 1), work = () => sets() * (s.n * s.on + (s.n - 1) * s.off) + (sets() - 1) * (s.rs || 0);
+  const sets = () => (s.sets || 1), work = () => sets() * (s.n * s.on + (s.n - 1) * offOf(s)) + (sets() - 1) * (s.rs || 0);
   const pFor = { rthr: s && subT(P), rvo2: s && (is3030(s) ? P.VV : P.I) }[type];
   if (s) {
     const n0 = s.n, full = Math.ceil((900 + 600 + work()) / 300) * 5;
     // volume de qualité : règle de Daniels (km de la semaine), avec un plancher pour que le palier 1 passe toujours
-    if (CAP[type] && o.wkKm != null) { const capKm = Math.max(CAP[type][0] * o.wkKm, CAP[type][1]), nCap = Math.floor(capKm * pFor / (sets() * s.on));
+    // en côte, pas de plafond : la distance réelle est bien plus courte qu'à plat à l'allure I, et le choc moindre (format de Helgerud gardé entier)
+    if (CAP[type] && o.wkKm != null && !s.hill) { const capKm = Math.max(CAP[type][0] * o.wkKm, CAP[type][1]), nCap = Math.floor(capKm * pFor / (sets() * s.on));
       if (Math.max(NMIN[type], nCap) < s.n) { s.n = Math.max(NMIN[type], nCap); cut = `volume ${type === "rthr" ? "sous le seuil" : "rapide"} limité à ${Math.round(CAP[type][0] * 100)} % de tes km de la semaine (${nf(o.wkKm, 0)} km en moyenne sur 4 semaines${type === "rthr" ? "" : ", règle de Daniels"})`; } }
     // séance trop courte : moins de répétitions, puis échauffement et retour au calme plus courts
     while (warm + cool + work() > T && s.n > NMIN[type]) { s.n--; if (!cut) cut = `séance trop courte pour le palier complet (il demande ${full} min)`; }
@@ -119,10 +138,10 @@ function build(type, durMin, o = {}) {
   const wu = (sub, lap) => { row(warm, lap ? "Échauffement, jusqu'à la côte" : "Échauffement", sub, null, RPE.easy, E); spec.push({ t: "warmup", s: lap ? 0 : warm, p: null, n: lap ? "Vers la côte" : "Échauffement" }); };
   // sur la montre, la dernière récup d'un bloc répété est comptée dans le retour au calme (ou la récup entre séries) : même durée totale
   const cd = () => { row(cool, "Retour au calme", "footing très facile", null, RPE.easy, E); spec.push({ t: "cooldown", s: Math.max(60, cool - lastOff), p: null, n: "Retour au calme" }); };
-  const reps = (n, on, off, pace, tol, label, sub, rpe, note, offNote) => {
+  const reps = (n, on, off, pace, tol, label, sub, rpe, note, offNote, x = {}) => {
     const lohi = pace ? range(pace, tol) : null;
     S.push({ d: n * on + (n - 1) * off, n, on, label, sub, v: pace ? P.T / pace : 1.05, pace, ...(lohi ? { plo: lohi[0], phi: lohi[1] } : {}), rpe, km: (pace ? n * on / pace : n * on / P.I) + (n - 1) * off / E[1] });
-    spec.push({ rep: n, steps: [{ t: "interval", s: on, p: lohi, n: note }, { t: "recovery", s: off, p: null, n: offNote }] }); lastOff = off;
+    spec.push({ rep: n, steps: [{ t: "interval", s: on, p: lohi, n: note }, { t: "recovery", s: x.lap ? 0 : off, p: null, n: offNote }] }); lastOff = x.lap ? 0 : off;
   };
   let title = NAME[type] || type, goal = "";
   const hrTxt = o.hr ? `, le cardio finit vers ${o.hr - 8}-${o.hr} bpm en fin de bloc, pas au-dessus` : "";
@@ -131,18 +150,23 @@ function build(type, durMin, o = {}) {
     reps(s.n, s.on, s.off, subT(P), TOL.T, `${s.n} × ${fmtD(s.on)} sous le seuil`, `récup ${fmtD(s.off)} en trottinant`, RPE.thr, `Sous-seuil ${fmtPace(subT(P))}`, "Trot");
     cd();
     title = `Seuil #${k + 1} · ${s.n} × ${fmtD(s.on)}`;
-    goal = `Seuil à la norvégienne : des répétitions de 4 min à ${fmtPace(subT(P))} /km, un cran sous ton seuil (${fmtPace(P.T)} /km), avec 1 min de trot. Courir un peu moins vite permet d'en faire plus sans passer dans le rouge : jusqu'à 15 % de tes km de la semaine. On progresse en ajoutant des répétitions, jamais en les allongeant ni en accélérant. Régulier du premier au dernier bloc${hrTxt} ; tu dois finir en te disant que tu en avais encore un.`;
+    goal = `Seuil à la norvégienne : des répétitions de ${fmtD(s.on)} à ${fmtPace(subT(P))} /km, un cran sous ton seuil (${fmtPace(P.T)} /km), avec 1 min de trot. Courir un peu moins vite permet d'en faire plus sans passer dans le rouge : jusqu'à 15 % de tes km de la semaine. On progresse en ajoutant des répétitions de 4 min jusqu'à 9, puis en les allongeant (6, 8, 10 min), jamais en accélérant. Régulier du premier au dernier bloc${hrTxt} ; tu dois finir en te disant que tu en avais encore un.`;
+  } else if (type === "rvo2" && s.hill) {
+    fill(work()); wu("footing facile jusqu'à une côte régulière de 3 à 5 min (4 à 6 %), finis par 3 accélérations de 15 s", true);
+    reps(s.n, s.on, offOf(s), null, 0, `${s.n} × ${fmtD(s.on)} en côte`, "récup : redescente en trottinant très doucement, Lap en bas", RPE.vo2, "Côte VO2max", "Descente, Lap", { lap: true });
+    cd();
+    title = `VO2max #${k + 1} · ${s.n} × ${fmtD(s.on)} côte`;
+    goal = `Répétitions longues en côte, le format de Helgerud (4 × 4 min en montée, la référence pour faire progresser la VO2max) : à l'effort d'un 3 km, le cardio dépasse ton seuil${o.hr ? ` (${o.hr} bpm)` : ""} et monte vers ton maximum dans la dernière minute. La pente garde l'intensité avec moins de choc qu'à plat : ton tibia apprécie. Pas d'allure en côte, la montre ne veut rien dire : effort régulier, la dernière aussi bonne que la première. Redescente en trottinant très doucement (c'est elle qui charge le tibia). Sans côte assez longue : faux plat montant, ou à plat à ${fmtPace(P.I)} /km avec 3 min de trot.`;
   } else if (type === "rvo2") {
-    fill(work()); wu("footing facile, finis par 3 accélérations de 15 s");
-    const p = pFor, short = is3030(s), lab = short ? `${s.n} × 30/30` : `${s.n} × ${fmtD(s.on)} vite`, sub = short ? "30 s vite, 30 s en trottinant" : `récup ${fmtD(s.off)} en trottinant`;
+    fill(work()); wu("footing facile sur du plat, finis par 3 accélérations de 15 s");
+    const p = pFor, lab = `${s.n} × 30/${s.off}`, sub = `30 s vite, ${s.off} s en trottinant`;
     for (let i = 0; i < sets(); i++) {
-      reps(s.n, s.on, s.off, p, short ? TOL.VV : TOL.I, sets() > 1 ? `Série ${i + 1} : ${lab}` : lab, sub, RPE.vo2, `${short ? "30 s" : "Vite"} ${fmtPace(p)}`, "Trot");
+      reps(s.n, s.on, s.off, p, TOL.VV, sets() > 1 ? `Série ${i + 1} : ${lab}` : lab, sub, RPE.vo2, `30 s ${fmtPace(p)}`, "Trot");
       if (i < sets() - 1) { row(s.rs, "Récup entre les séries", "trot ou marche", null, RPE.easy, null); spec.push({ t: "recovery", s: Math.max(30, s.rs - lastOff), p: null, n: "Récup séries" }); }
     }
     cd();
-    title = `VO2max #${k + 1} · ${sets() > 1 ? `${sets()} × ` : ""}${short ? `${s.n} × 30/30` : `${s.n} × ${fmtD(s.on)}`}`;
-    goal = short ? `30/30 de Billat à ta vitesse VO2max (${fmtPace(P.VV)} /km) : 30 s vite, 30 s en trottinant. Le cœur reste haut pendant les trots, donc beaucoup de temps près de la VO2max pour peu de fatigue et de chocs : la meilleure porte d'entrée. Même allure du premier au dernier, sans sprinter.`
-      : `Intervalles longs à l'allure « I » de Daniels (${fmtPace(P.I)} /km, ton allure 3 à 5 km) : chaque bloc doit amener le cœur vers son maximum dans les dernières minutes (Helgerud : 4 × 4 min font progresser la VO2max plus qu'un volume égal d'endurance ou de seuil). Récup en trottinant, assez pour tenir l'allure jusqu'au dernier.`;
+    title = `VO2max #${k + 1} · ${sets() > 1 ? `${sets()} × ` : ""}${s.n} × 30/${s.off}`;
+    goal = `Séries de 30/${s.off} (format de Rønnestad) à ta vitesse VO2max (${fmtPace(P.VV)} /km), sur du plat : les récups courtes gardent le cœur haut, donc beaucoup de temps près de la VO2max. C'est la variante courte, en alternance avec les répétitions longues en côte (les deux font progresser, mieux en alternant). Même allure du premier au dernier, sans sprinter ; 3 min de trot entre les séries.`;
   } else if (type === "rhill") {
     const sprint = s.on <= 15;
     fill(work()); wu(sprint ? "footing facile jusqu'à une côte raide (6 à 10 %)" : "footing facile jusqu'à une côte régulière (4 à 6 %, 200 m au moins)", true);
@@ -152,6 +176,17 @@ function build(type, durMin, o = {}) {
     title = `Côtes #${k + 1} · ${s.n} × ${fmtD(s.on)}`;
     goal = sprint ? "Sprints en côte de 10 s : force des mollets et des fessiers, foulée plus économique, presque sans fatigue. La pente limite la vitesse et le choc au sol : c'est la façon la plus douce de remettre de l'intensité après une périostite. Récup complète en redescendant au pas."
       : "Côtes de 45 à 90 s à l'effort d'un 5 km (pas à l'allure : en côte, la montre ne veut rien dire) : puissance aérobie et force spécifique, avec moins d'impact qu'à plat. Monte en poussant, buste droit, cadence vive. La descente charge le tibia : redescends en trottinant très doucement, ou en marchant.";
+  } else if (type === "rtest") {
+    const rec = TEST.rest;
+    row(900, "Échauffement", "footing facile, puis 4 accélérations de 20 s", null, RPE.easy, E); spec.push({ t: "warmup", s: 900, p: null, n: "Échauffement" });
+    TEST.dists.forEach((m, i) => {
+      const est = Math.round(m / 1000 * (P.T - TEST.paceOff[i]));
+      row(est, `${m} m à fond`, `le plus vite possible, régulier ; Lap à ${m} m (≈ ${fmtD(est)})`, P.T - TEST.paceOff[i], "10/10, à fond", null, { lap: 1 }); spec.push({ t: "interval", s: 0, p: null, n: `${m} m a fond` });
+      if (i < TEST.dists.length - 1) { row(rec, "Récup", "30 min : marche, puis trot très facile, bois", null, RPE.easy, E); spec.push({ t: "recovery", s: rec, p: null, n: "Recup 30 min" }); }
+    });
+    row(600, "Retour au calme", "footing très facile", null, RPE.easy, E); spec.push({ t: "cooldown", s: 600, p: null, n: "Retour au calme" });
+    title = "Test seuil · 3600, 2400, 1200 m";
+    goal = `Test de vitesse critique en une visite (Galbraith et al. 2014) : 3600, 2400 puis 1200 m à fond, 30 min de récup entre chaque, sur piste ou route plate et sans vent. Note les 3 temps : la droite distance-temps donne ta vitesse critique, et ton seuil est environ 6,5 % plus lent (Nixon et al. 2021). C'est la mesure de l'allure la plus fiable sans labo (variation de 0,4 % d'un test à l'autre) ; il remplace ton seuil calculé, puis les séances seuil reprennent la main. Chaque effort régulier, sans partir trop vite : le premier tour à l'allure visée, puis tiens.`;
   } else if (type === "rstrides") {
     const n = 6, on = 20, off = 60, w = n * on + (n - 1) * off;
     cool = 300; warm = Math.max(300, T - w - cool); wu("footing facile"); S[S.length - 1].label = "Footing"; spec[spec.length - 1].n = "Footing";
@@ -303,6 +338,7 @@ function cardHtml(o) {
     <p class="note">Tes allures : ${allures}. Calculées avec les formules de Daniels (VDOT ${nf(P.V, 1)}) d'après ${esc(P.src.txt)}, elles suivent ta forme.${ltNote}</p>
     <ul class="pgbars">${["rthr", "rhill", "rvo2"].map(bar).join("")}</ul>
     ${repTxt ? `<p class="note">${repTxt}</p>` : ""}
+    ${testHtml(o)}
     <details class="pgall"><summary>Sur ta montre</summary><div class="kwatch">
       <p><b>Automatique</b> : la séance clé de la semaine part dans ton calendrier Garmin Connect et devient la « séance du jour » de ta montre le premier jour conseillé ; si tu ne la fais pas ce jour-là, elle passe au jour conseillé suivant. Au départ d'une course, la montre te la propose : tu la suis, ou tu fais ton footing. Une fois faite, elle ne bouge plus.</p>
       <ol><li>La synchro doit être active sur l'appareil où tu ouvres le site (carte Chaîne › réglages › Synchronisation).</li>
@@ -311,10 +347,24 @@ function cardHtml(o) {
       <p><b>Par câble</b> (sans attendre) : bouton .fit, montre branchée à l'ordinateur, copie le fichier dans le dossier <code>GARMIN/NewFiles</code> ; elle apparaît dans Entraînement › Entraînements. Sur Mac, une montre récente demande l'appli OpenMTP pour voir ses dossiers.</p>
     </div></details></section>`;
 }
+// séance test de seuil (vitesse critique) : quand la faire, son détail, son fichier pour la montre
+function testHtml(o) {
+  const day = 864e5, now = o.now || Date.now(), R = o.reprise, last = o.lastTest ? new Date(o.lastTest + "T12:00:00").getTime() : null, wk = last ? Math.floor((now - last) / (7 * day)) : null;
+  let when;
+  if (R && R.k < TEST.fromPal - 1) when = `À partir du palier ${TEST.fromPal} de ta reprise (tu es au palier ${R.k + 1}) : trois efforts à fond juste après une périostite, c'est trop tôt.`;
+  else if (last == null) when = "Pas encore de test : c'est le moment. Place-le avec « + course » (type Test seuil course) un jour frais, sans séance dure la veille.";
+  else if (wk >= TEST.everyWk) when = `Dernier test il y a ${wk} semaines : refais-en un.`;
+  else when = `Dernier test le ${dLong(o.lastTest)} ; le suivant dans ${TEST.everyWk - wk} semaine${TEST.everyWk - wk > 1 ? "s" : ""} (un toutes les ${TEST.everyWk} semaines).`;
+  const flag = o.auto && o.auto.flag ? ` Ton seuil calculé s'écarte de ${Math.abs(o.auto.gap)} s/km de ton 10 km prédit : un test tranchera.` : "";
+  const w = build("rtest", TEST.min, { P: o.P });
+  return `<details class="pgall"><summary>Séance test seuil · 3600, 2400, 1200 m</summary>
+    <p class="tdmsg">${when}${flag}</p><p class="note">${esc(w.goal)}</p><div class="keyw">${runTableHtml(w)}</div>
+    <div class="kwline"><button class="btn2" data-kfit="rtest:0">Fichier pour la montre (.fit)</button><span class="note">Les temps s'entrent dans « Ton allure seuil », plus bas.</span></div></details>`;
+}
 // tableau des étapes d'une séance (même rendu que le détail d'une course du Plan, fourni par plan.js)
 let runTableHtml = () => "";
 
-window.Seances = { LADDERS, NAME, KEY, subT, stepL, fullMin, build, source, paces, fit, fileName, download, sig, offer, status, loadState, cardHtml,
+window.Seances = { LADDERS, NAME, KEY, subT, TEST, csFromTest, stepL, fullMin, build, source, paces, fit, fileName, download, sig, offer, status, loadState, cardHtml,
   setTable: f => { runTableHtml = f; },
   _: { vdot, raceTime, paceAt, velOf, PCT, TOL, CAP, NMIN, total, diff, inWin, useful, fp, answer, fmtPace, is3030, srv: () => srv() } };
 if (window.Sync) register(); else addEventListener("DOMContentLoaded", register);
