@@ -1221,7 +1221,7 @@ function runKeyCtx() {
   // 4 semaines jusqu'à hier soir : une course faite aujourd'hui ne change pas les séances du jour (ni leur version déjà sur la montre)
   const t0 = new Date(); t0.setHours(0, 0, 0, 0); const to = +t0, from = to - 28 * 864e5;
   const km = (S.all || []).filter(a => Charge.RUN_TYPES.has(a.t) && a.dt && +a.dt >= from && +a.dt < to).reduce((x, a) => x + (a.m || 0) / 1000, 0);
-  return { P: Seances.paces(Seances.source({ own, races: run.races, lt: run.lt, fallback: thr })), wkKm: km / 4, hr: run.lt && run.lt.hr > 120 && run.lt.hr < 215 ? run.lt.hr : null };
+  return { P: Seances.paces(Seances.source({ own, auto: Charge.runAuto(), races: run.races, lt: run.lt, fallback: thr })), wkKm: km / 4, hr: run.lt && run.lt.hr > 120 && run.lt.hr < 215 ? run.lt.hr : null };
 }
 function withWorkouts(W) {
   const thr = W.items.some(it => it.run) ? Charge.params().runPace : null, RK = thr ? runKeyCtx() : {};
@@ -1272,20 +1272,24 @@ function render() {
   bind(c, prof);
   if (sub === "cap" && $("pThrBody")) Course.renderThr($("pThrBody"), () => render());
 }
-// en-tête de la CAP : le seuil d'où partent les allures des séances, et celui de la charge course s'il diffère
+// en-tête de la CAP : un seul seuil (allures des séances et charge course), sa source, et le contrôle avec Garmin
 function renderRunHead() {
-  const RK = runKeyCtx(), P = RK.P, cp = Charge.params().runPace; if (!P) return "";
-  const own = P.src && P.src.how === "own", pr = (window.Recup && Recup.data && Recup.data.profile) || {}, lt = pr.run && pr.run.lt, gap = cp ? Math.round(cp - P.T) : 0;
-  const ans = `Ton seuil : <b>${fmtPace(P.T)} /km</b>, d'après ${esc(P.src.txt)}. Tes séances clés en partent : sous le seuil ${fmtPace(Seances.subT ? Seances.subT(P) : P.HM)}, VO2max ${fmtPace(P.I)}, footing ${fmtPace(P.E[0])}-${fmtPace(P.E[1])} /km.`;
+  const RK = runKeyCtx(), P = RK.P; if (!P) return "";
+  const A = Charge.runAuto(), how = P.src && P.src.how, pr = (window.Recup && Recup.data && Recup.data.profile) || {}, run = pr.run || {}, lt = run.lt || {};
+  const base = window.Course && Course._ ? (() => { const S0 = Seances.source({ races: run.races }); return S0.how === "10k" || S0.how === "5k" ? Seances.paces(S0).T : null; })() : null;
+  const srcTxt = how === "own" ? "ton réglage à la main" : how === "auto" ? `calculé sur ${A.n} séance${A.n > 1 ? "s" : ""} seuil, dernière le ${new Date(A.last).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}` : esc(P.src.txt);
+  const gap = base ? P.T - base : null;
+  const ctl = base == null ? "pas de prédiction Garmin pour comparer" : Math.abs(gap) > (Course.AUTO ? Course.AUTO.flag : 10) ? `<span class="crwarn">écart de ${Math.abs(gap)} s/km : à confirmer par un test de 30 min</span>` : how === "auto" ? `écart ${gap > 0 ? "+" : gap < 0 ? "−" : ""}${Math.abs(gap)} s : cohérent` : "c'est la base de départ";
+  const ans = `Ton seuil : <b>${fmtPace(P.T)} /km</b>, ${how === "auto" ? "calculé sur tes séances seuil" : how === "own" ? "réglé à la main" : "tiré de ton 10 km prédit (pas encore de séance seuil retenue)"}. Il donne les allures de tes séances (sous le seuil ${fmtPace(Seances.subT ? Seances.subT(P) : P.HM)}, VO2max ${fmtPace(P.I)}, footing ${fmtPace(P.E[0])}-${fmtPace(P.E[1])} /km) et compte ta charge course.`;
   return `<section class="card hud span12 goalcard runhud" id="pSeuil">
     <p class="tdmsg">${ans}</p>
     <div class="gc">
-      <div class="g"><div class="gl">Allure seuil <small>· séances clés</small></div><div class="gv"><b>${fmtPace(P.T)}</b><span>/km</span></div>
-        <div class="gs">${own ? "ton réglage" : esc(P.src.txt)} · VDOT ${nf(P.V, 1)}</div></div>
-      <div class="g"><div class="gl">Seuil de la charge course</div><div class="gv"><b>${cp ? fmtPace(cp) : "–"}</b><span>/km</span></div>
-        <div class="gs">${!cp ? "pas de seuil : charge estimée au cardio" : own ? "ton réglage, le même que les séances" : `seuil Garmin${lt && lt.hr ? ` (cardio ${nf(lt.hr)} bpm)` : ""}${Math.abs(gap) >= 3 ? `, ${gap < 0 ? "plus rapide" : "plus lent"} de ${Math.abs(gap)} s : il ne sert qu'à compter la charge` : ""}`}</div></div>
+      <div class="g"><div class="gl">Allure seuil</div><div class="gv"><b>${fmtPace(P.T)}</b><span>/km</span></div>
+        <div class="gs">${srcTxt} · VDOT ${nf(P.V, 1)}</div></div>
+      <div class="g"><div class="gl">Contrôle Garmin <small>· 10 km prédit</small></div><div class="gv"><b>${base ? fmtPace(base) : "–"}</b><span>/km</span></div>
+        <div class="gs">${ctl}${lt.pace && base && lt.pace < base - 10 ? ` · seuil lactique Garmin ${fmtPace(lt.pace)} écarté : plus rapide que ton allure 10 km` : ""}</div></div>
     </div>
-    <div class="gedit"><span>Tes efforts, tes prédictions et ta dernière séance seuil sont comparés plus bas.</span><button class="lnk" id="pThrGo">Changer mon seuil</button></div>
+    <div class="gedit"><span>Chaque séance seuil met ce seuil à jour ; l'historique est plus bas.</span><button class="lnk" id="pThrGo">Voir le détail</button></div>
   </section>`;
 }
 // ------------------------------------------------------------------ Séance clé course de la semaine (sans jour fixe, demande du 24/11/2026)

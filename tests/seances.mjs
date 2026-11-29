@@ -118,7 +118,7 @@ const card = o => S.cardHtml({ P, key, next: null, pal: { rthr: 1, rhill: 0, rvo
 let html = card({});
 assert.match(html, /Séance clé de la semaine : Seuil #2 · 4 × 4' à 4:35 \/km, le jour qui t'arrange : mercredi et vendredi\./);
 assert.match(html, /Sur ta montre comme séance du jour, mercredi 25 novembre/); assert.match(html, /data-kdone="2026-11-23:2026-11-23:1"/);
-assert.match(html, /seuil 4:28/); assert.match(html, /Le seuil Garmin \(4:12 \/km\) reste celui de la charge ; il est plus rapide de 16 s/);
+assert.match(html, /seuil 4:28/); assert.match(html, /Le seuil Garmin \(4:12 \/km\) n'est plus utilisé ; il est plus rapide de 16 s/);
 assert.match(html, /SYNC_LINK/); assert.ok(!/<script/i.test(html));
 html = card({ key: { ...key, done: { d: "2026-11-25", ok: true } } });
 assert.match(html, /Séance clé de la semaine faite ✓ : Seuil #2 · 4 × 4', réussie\./); assert.ok(!/data-kdone="[^"]*:1"/.test(html), "faite : plus de question"); assert.match(html, /Annuler/);

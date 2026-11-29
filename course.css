@@ -43,3 +43,7 @@
 .crtile .v{margin-top:0}
 .crd{display:flex;gap:14px;font-size:13px;color:var(--muted)}
 .crSpark{width:120px;height:34px}
+.crauto{width:100%;border-collapse:collapse;font-size:13.5px;margin:6px 0 8px}
+.crauto th{text-align:left;font-weight:600;color:var(--muted);padding:4px 6px 4px 0;border-bottom:1px solid var(--line)}
+.crauto td{padding:6px 6px 6px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.crauto tr.crskip td{color:var(--muted)}

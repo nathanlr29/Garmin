@@ -41,6 +41,8 @@ const PACE_OK = [180, 480];
 function source(o = {}) {
   const own = +o.own, races = o.races || {}, lt = o.lt || {};
   if (own >= PACE_OK[0] && own <= PACE_OK[1]) return { V: vo2(60000 / own) / PCT.T, how: "own", txt: `ton allure seuil réglée à la main (${fmtPace(own)} /km)` };
+  const au = o.auto && +o.auto.pace;
+  if (au >= PACE_OK[0] && au <= PACE_OK[1]) return { V: vo2(60000 / au) / PCT.T, how: "auto", txt: `tes séances seuil (${o.auto.n} retenue${o.auto.n > 1 ? "s" : ""})` };
   for (const [k, m, l] of [["10k", 10000, "10 km"], ["5k", 5000, "5 km"]]) { const t = +races[k];
     if (t >= OK_RACE[k][0] && t <= OK_RACE[k][1]) return { V: vdot(m, t), how: k, txt: `ton ${l} prédit par Garmin (${fmtT(t)})` }; }
   const p = +lt.pace, fb = +o.fallback;
@@ -293,7 +295,7 @@ function cardHtml(o) {
   const N = o.next, nextTxt = N ? `<p class="note">Semaine prochaine : ${esc(N.w.title)}${N.days.length && N.days.length < 5 ? `, de préférence ${list(N.days.map(dayName))}` : ""}.</p>` : "";
   const gLt = o.lt && o.lt.pace ? o.lt.pace : null;
   const allures = `Footing ${fmtPace(P.E[0])}-${fmtPace(P.E[1])} · allure semi ${fmtPace(P.HM)} · <b>sous le seuil ${fmtPace(subT(P))}</b> · seuil ${fmtPace(P.T)} · VO2max ${fmtPace(P.I)} · 30/30 ${fmtPace(P.VV)} (/km)`;
-  const ltNote = gLt && P.src.how !== "own" && P.src.how !== "lt" && Math.abs(gLt - P.T) >= 6 ? ` Le seuil Garmin (${fmtPace(gLt)} /km) reste celui de la charge ; il est ${gLt < P.T ? "plus rapide" : "plus lent"} de ${Math.abs(gLt - P.T)} s que ta forme du moment${gLt < P.T ? " : tes blocs au seuil seraient à l'allure d'un 10 km" : ""}.` : "";
+  const ltNote = gLt && P.src.how !== "own" && P.src.how !== "lt" && Math.abs(gLt - P.T) >= 6 ? ` Le seuil Garmin (${fmtPace(gLt)} /km) n'est plus utilisé ; il est ${gLt < P.T ? "plus rapide" : "plus lent"} de ${Math.abs(gLt - P.T)} s que ta forme du moment${gLt < P.T ? " : tes blocs au seuil seraient à l'allure d'un 10 km" : ""}.` : "";
   const repTxt = o.reprise ? "Pendant ta reprise, une séance clé par semaine au plus, jamais en semaine allégée : lignes droites au palier 5, côtes au 6, seuil au 7, puis seuil et côtes en alternance, VO2max à partir du palier 14. Tibia au-dessus de 2/10 pendant ou le lendemain : la séance suivante redevient un footing." : "";
   return `<section class="card span12 pgram keyrun" id="pKey"><h2>Tes séances clés course <small>une par semaine, sans jour fixe</small></h2>
     <p class="tdmsg">${answer(o)}</p>
