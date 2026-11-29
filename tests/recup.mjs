@@ -303,5 +303,13 @@ const ride = (d, mt, w) => ({ id: d, d: d + "T18:00:00", t: "VirtualRide", m: 30
   assert.match(tips, /Garde un lever à moins d'une heure/);
   assert.match(tips, /stress Garmin de la journée est à 25 contre 25 d'habitude : il ne l'explique pas/);
   assert.equal(R.fatigueTips(F3, null, null), "", "rien à dire sans fatigue ni données");
+  // la carte ne s'ouvre seule qu'après 3 jours sous la zone (ou cœur + respiration en hausse)
+  assert.equal(R.fatigueAlert(F), true); assert.equal(R.fatigueAlert(F3), false); assert.equal(R.fatigueAlert(null), false);
+  assert.match(R.fatigueShort(F, true).replace(/<[^>]+>/g, ""), /^VFC sous ta zone depuis 10 jours \(82 ms, zone 90–115\) : touche pour voir/);
+  assert.match(R.fatigueShort(F3, false), /^Rien à creuser : VFC dans ta zone \(98 ms, zone 90–115\), fraîcheur [+−]?\d+\. L'analyse s'ouvre seule si ta VFC reste basse 3 jours\./);
+  const two = Object.fromEntries(Object.entries(days).map(([k, v], i, A) => [k, { ...v, hrv7: i >= A.length - 2 ? 82 : 98 }]));
+  const w3 = await load(acts, { days: two, profile: prof }), F5 = w3.Recup._.fatigueNow(w3.Recup.days, acts, now);
+  assert.equal(R.fatigueAlert(F5), false, "2 jours sous la zone : pas encore");
+  assert.match(R.fatigueShort(F5, false), /^VFC sous ta zone depuis 2 jours .* L'analyse s'ouvre seule si ça dure 3 jours\./);
 }
 console.log("recup : ok");

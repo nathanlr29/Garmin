@@ -61,10 +61,11 @@ function renderRecup() {
   <div class="grid">
     <section class="card span12"><div class="mnav"><span class="navn"><button id="rMPrev" aria-label="Jour précédent">‹</button><input type="date" id="rDate" aria-label="Choisir un jour"><button id="rMNext" aria-label="Jour suivant">›</button></span><button class="linkbtn" id="rToday">Dernier jour</button></div><div class="morning" id="rMorning"></div></section>
     <section class="card span12"><h2>Moniteur santé <small>ta nuit comparée à ta normale</small></h2><p class="rans" id="rHmAns"></p><div class="cmp hmon" id="rHm"></div></section>
-    <section class="card span12"><h2>D'où vient ta fatigue ? <small id="rFatInfo"></small></h2><p class="rans" id="rFatAns"></p><div class="bign b4" id="rFatN"></div>
+    <section class="card span12 fatc"><details id="rFatD"><summary><h2>D'où vient ta fatigue ? <small id="rFatInfo"></small></h2><span class="fsum" id="rFatSum"></span></summary>
+      <p class="rans" id="rFatAns"></p><div class="bign b4" id="rFatN"></div>
       <h3 class="bigh">Ce que te coûte chaque sport</h3><p class="rsub" id="rFatSport"></p><div class="bign b4" id="rFatSportN"></div>
       <h3 class="bigh">Ta semaine type</h3><p class="rsub" id="rFatWeek"></p><div id="rFatTab"></div>
-      <h3 class="bigh">Ce que ça change</h3><div id="rFatTips"></div><div class="meth" id="rFatMeth"></div></section>
+      <h3 class="bigh">Ce que ça change</h3><div id="rFatTips"></div><div class="meth" id="rFatMeth"></div></details></section>
     <section class="card span8"><h2>La nuit <span class="navn"><button id="rPrev" aria-label="Nuit précédente">‹</button><span id="rNightLbl"></span><button id="rNext" aria-label="Nuit suivante">›</button></span></h2><p class="rans" id="rNightAns"></p><div id="rHyp"></div><div id="rStages"></div></section>
     <section class="card span4"><h2>Contexte de la nuit</h2><p class="rans" id="rCtxAns"></p><div class="ctx" id="rCtx"></div></section>
     <section class="card span6"><h2>Cœur pendant la nuit <small id="rHrInfo"></small></h2><p class="rans" id="rHrAns"></p><div id="rHr"></div><div class="note" id="rHrNote"></div></section>
@@ -98,7 +99,7 @@ function renderRecup() {
     about: () => { const d = RC.pick[RC.sel]; if (!d) return ""; const r = IA.rel(d.d);
       return /^aujourd/.test(r) ? `Bilan de récupération de ce matin : réveil ${r}.` : `Bilan de récupération d'un matin passé : réveil ${r}. Ce n'est pas ce matin : Nathan relit ce jour-là.`; },
     extra: () => { const d = RC.pick[RC.sel]; return d ? IA.morningExtra(d.d) : ""; },
-    ctx: () => IA.textOf(["#rMorning", "#rHmAns", "#rHm", "#rFatAns", "#rFatSport", "#rFatWeek", "#rNightAns", "#rCtxAns", "#rHrAns", "#rHrvAns", "#rRegAns", "#rRhrAns", "#rKgAns", "#rHrvTAns", "#rBigAns", "#rBigSleep", "#rBigAhead", "#rRespAns", "#rCmpAns"]) });
+    ctx: () => IA.textOf(["#rMorning", "#rHmAns", "#rHm", "#rFatSum", "#rFatD[open] #rFatAns", "#rFatD[open] #rFatSport", "#rFatD[open] #rFatWeek", "#rNightAns", "#rCtxAns", "#rHrAns", "#rHrvAns", "#rRegAns", "#rRhrAns", "#rKgAns", "#rHrvTAns", "#rBigAns", "#rBigSleep", "#rBigAhead", "#rRespAns", "#rCmpAns"]) });
 }
 function selectDay(i) {
   if (!RC.pick.length) return;
@@ -894,7 +895,7 @@ function renderHealth() {
 // Croise la charge (fraîcheur, fatigue des 4 jours) et le corps (VFC moyenne 7 nuits contre la zone Garmin, cœur au repos,
 // respiration, sommeil des 7 dernières nuits contre les 30 d'avant) : la fatigue vient-elle de l'entraînement ou d'ailleurs ?
 // Puis ce que te coûte chaque sport (VFC de la nuit suivante à charge comparable) et ta semaine type (8 semaines).
-const FAT = { n: 7, base: 30, minBase: 14, loaded: -10, ratioHi: 1.8, rhrHi: 2, slShort: 30, stressHi: 5, gap: 3, back: 21, warm: 120,
+const FAT = { alert: 3, n: 7, base: 30, minBase: 14, loaded: -10, ratioHi: 1.8, rhrHi: 2, slShort: 30, stressHi: 5, gap: 3, back: 21, warm: 120,
   sport: { lo: 20, hi: 100, both: 150, min: 8, gap: 3, other: 5 }, weeks: 8, shift: 90, wkMin: 3 };
 const DOW = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const tsbWord = v => v > 5 ? "frais" : v > -10 ? "équilibré" : v > -25 ? "chargé" : "très chargé";   // seuils du Plan et de la Synthèse
@@ -1027,8 +1028,30 @@ function fatigueTips(F, C, W) {
   if (low) T.push(`<b>Si dans 7 jours elle n'est pas revenue dans ta zone, ou si ton cœur au repos monte de 3 bpm</b> : 3 jours sans intensité ni course, puis on regarde. <span class="bsrc">repère général</span>`);
   return T.length ? `<ul class="btips">${T.map(t => `<li>${t}</li>`).join("")}</ul>` : "";
 }
+// la carte ne s'ouvre d'elle-même que si ta VFC reste sous ta zone 3 jours (période en cours, petits retours dans la zone compris)
+// ou si cœur au repos et respiration montent ensemble ; sinon une ligne, et l'analyse à la demande
+const fatigueAlert = F => !!F && ((F.spell.cur && F.spell.cur.below >= FAT.alert) || (F.rhrUp && F.respUp));
+function fatigueShort(F, alert) {
+  if (!F) return "Pas encore assez de nuits avec VFC pour lire ta fatigue.";
+  const c = F.spell.cur, z = `zone ${F.t.lo}–${F.t.up}`;
+  if (alert) return c && c.below >= FAT.alert ? `<b>VFC sous ta zone ${c.len > c.below ? `${c.below} jours sur les ${c.len} derniers` : `depuis ${c.below} jours`}</b> (${F.t.v} ms, ${z}) : touche pour voir d'où ça vient.`
+    : `<b>Cœur au repos et respiration en hausse</b> : touche pour voir d'où ça vient.`;
+  if (c) return `VFC sous ta zone depuis ${c.below} jour${c.below > 1 ? "s" : ""} (${F.t.v} ms, ${z}) : à surveiller. L'analyse s'ouvre seule si ça dure ${FAT.alert} jours.`;
+  return `Rien à creuser : VFC dans ta zone (${F.t.v} ms, ${z}), fraîcheur ${sgn(Math.round(F.tsb))}. L'analyse s'ouvre seule si ta VFC reste basse ${FAT.alert} jours.`;
+}
 function renderFatigue() {
-  const acts = (typeof S !== "undefined" && S.all) || [], F = fatigueNow(RC.days, acts), C = sportCost(RC.days, acts), W = weekProfile(RC.days, acts);
+  const acts = (typeof S !== "undefined" && S.all) || [], F = fatigueNow(RC.days, acts), alert = fatigueAlert(F), D = $("rFatD");
+  // pendant une alerte, une carte refermée à la main le reste jusqu'à la fin de cette période (clé par appareil)
+  const sk = alert ? `${F.spell.cur ? F.spell.cur.s.d : "hr"}` : null;
+  D.open = alert && lsStore.get("fatShut") !== sk;
+  D.classList.toggle("alert", alert);
+  $("rFatSum").innerHTML = fatigueShort(F, alert);
+  D.ontoggle = () => { if (sk) lsStore.set("fatShut", D.open ? null : sk); if (D.open && !D.dataset.done) fillFatigue(F, acts); };
+  D.dataset.done = ""; if (D.open) fillFatigue(F, acts);
+}
+function fillFatigue(F, acts) {
+  const D = $("rFatD"); D.dataset.done = "1";
+  const C = sportCost(RC.days, acts), W = weekProfile(RC.days, acts);
   $("rFatAns").innerHTML = fatigueAnswer(F);
   $("rFatInfo").textContent = F ? `${FAT.n} dernières nuits contre les ${FAT.base} d'avant` : "";
   const cell = (l, v, cls, sub) => `<div><small>${l}</small><span class="dpill ${cls}">${v}</span><small>${sub}</small></div>`;
@@ -1133,7 +1156,7 @@ async function ensure(target, after) {
   if (!RC.data) { RC.data = RC.env.plain; prep(); }
   return true;
 }
-window.Recup = { ensure, recoScore, scoreColor, _: { REC, RESP, RESP_WHY, SRI, HM, sriAt, sriAnswer, sleepTarget, targetLine, healthAt, healthAnswer, recovLeft, hrvTrend, hrvTrendAnswer, lowCause, lowNightsLine, LOWC, BIG, reactions, bigPredict, bigAnswer, bigSleepLine, lastBigLine, bedTarget, muscuMornings, nextBig, aheadHtml, nightAnswer, respAt, respTrend, respAnswer, WT, weightSeries, syncWeight, weightTrend, weightAnswer, FAT, fatigueNow, fatigueAnswer, lowSpells, spellLine, sportCost, sportLine, weekProfile, weekLine, fatigueTips }, tonight, get data() { return RC.data; }, get days() { return RC.days; }, open: openRecup, hm, clock };
+window.Recup = { ensure, recoScore, scoreColor, _: { REC, RESP, RESP_WHY, SRI, HM, sriAt, sriAnswer, sleepTarget, targetLine, healthAt, healthAnswer, recovLeft, hrvTrend, hrvTrendAnswer, lowCause, lowNightsLine, LOWC, BIG, reactions, bigPredict, bigAnswer, bigSleepLine, lastBigLine, bedTarget, muscuMornings, nextBig, aheadHtml, nightAnswer, respAt, respTrend, respAnswer, WT, weightSeries, syncWeight, weightTrend, weightAnswer, FAT, fatigueNow, fatigueAnswer, lowSpells, spellLine, sportCost, sportLine, weekProfile, weekLine, fatigueTips, fatigueAlert, fatigueShort }, tonight, get data() { return RC.data; }, get days() { return RC.days; }, open: openRecup, hm, clock };
 
 // ------------------------------------------------------------------ Démarrage
 document.addEventListener("velo:loaded", () => { if (Nav.curTab() !== "recup") return; $("title").textContent = "Ma récupération"; if (RC.data) renderRecup(); });
