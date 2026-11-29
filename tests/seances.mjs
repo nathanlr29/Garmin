@@ -32,9 +32,14 @@ assert.equal(S.source({ fallback: 1 }).how, "fallback"); near(S.paces(S.source({
 for (const [t, L] of Object.entries(S.LADDERS)) {
   assert.ok(L.length >= 7, t);
   const work = s => (s.sets || 1) * s.n * s.on;
-  L.forEach((s, k) => { if (k) assert.ok(work(s) >= work(L[k - 1]) || s.on > L[k - 1].on, `${t} #${k + 1} : jamais moins de travail, sauf blocs plus longs`); });
+  // VO2max : long en côte et 30/15 en alternance, chacun progresse de son côté
+  L.forEach((s, k) => { const prev = t === "rvo2" ? L.slice(0, k).filter(x => !x.hill === !s.hill).pop() : L[k - 1];
+    if (prev) assert.ok(work(s) >= work(prev) || s.on > prev.on, `${t} #${k + 1} : jamais moins de travail, sauf blocs plus longs`); });
 }
-assert.equal(S.stepL("rthr", 0), "#1 · 3 × 4' sous le seuil"); assert.equal(S.LADDERS.rthr.length, 7); assert.ok(S.LADDERS.rthr.every((s, k) => s.on === 240 && s.off === 60 && s.n === 3 + k), "seuil court : 4 min, on ajoute des répétitions"); assert.equal(S.stepL("rvo2", 2), "#3 · 2 × 10 × 30/30"); assert.equal(S.stepL("rhill", 0), "#1 · 6 × 10\" en côte");
+assert.equal(S.stepL("rthr", 0), "#1 · 3 × 4' sous le seuil"); assert.equal(S.LADDERS.rthr.length, 10); assert.ok(S.LADDERS.rthr.slice(0, 7).every((s, k) => s.on === 240 && s.off === 60 && s.n === 3 + k), "seuil court : 4 min, on ajoute des répétitions");
+assert.equal(JSON.stringify(S.LADDERS.rthr.slice(7).map(s => [s.n, s.on, s.off])), "[[5,360,60],[4,480,60],[3,600,60]]", "puis on allonge : 5 × 6', 4 × 8', 3 × 10'");
+assert.equal(S.stepL("rthr", 9), "#10 · 3 × 10' sous le seuil"); assert.equal(S.stepL("rvo2", 0), "#1 · 4 × 3' en côte"); assert.equal(S.stepL("rvo2", 1), "#2 · 3 × 10 × 30/15");
+assert.ok(S.LADDERS.rvo2.every((s, k) => !!s.hill === (k % 2 === 0)), "VO2max : côte longue et 30/15 en alternance, côte d'abord"); assert.equal(S.stepL("rhill", 0), "#1 · 6 × 10\" en côte");
 
 // ------------------------------------------------------------------ 3. Séances : durée, palier, volume
 const B = (t, d, o = {}) => S.build(t, d, { P, ...o });
@@ -42,7 +47,7 @@ for (const t of ["rthr", "rvo2", "rhill", "rstrides", "rtempo"]) for (const d of
   const w = B(t, d, { k, wkKm: 30 }), sum = w.steps.reduce((a, s) => a + s.d, 0);
   const over = sum > d * 60 + 1;   // palier trop long même au minimum de répétitions : plus long que prévu, et la séance le dit
   assert.ok(over ? /trop courte : même réduite/.test(w.cut) : Math.abs(sum - d * 60) <= 1, `${t} ${d} min #${k + 1} : lignes = durée (${sum})`);
-  if (t !== "rhill") assert.ok(Math.abs(X.total(w.spec.steps) - sum) <= 1, `${t} ${d} min : montre = lignes (${X.total(w.spec.steps)})`);
+  if (!JSON.stringify(w.spec).includes('"s":0')) assert.ok(Math.abs(X.total(w.spec.steps) - sum) <= 1, `${t} ${d} min : montre = lignes (${X.total(w.spec.steps)})`);
   if (d >= 40 && t !== "rhill") assert.ok(!over, `${t} ${d} min #${k + 1} : tient dans la durée`);
   assert.ok(w.spec.name.length <= 31 && w.title && w.goal && w.km > 3, t);
   w.spec.steps.forEach(st => (st.rep ? st.steps : [st]).forEach(x => assert.ok(new TextEncoder().encode(x.n).length <= 16, `nom de pas court (montre) : ${x.n}`)));
@@ -59,10 +64,16 @@ w = B("rthr", 40, { k: 1, wkKm: 40 }); assert.equal(w.title, "Seuil #2 · 4 × 4
 // séance trop courte : moins de répétitions, jamais sous le minimum
 w = B("rthr", 25, { k: 6 }); assert.equal(w.steps.find(s => s.n).n, 3, "minimum gardé (3 × 4')"); assert.match(w.cut, /trop courte : même réduite à 3 répétitions, elle dure 29 min/);
 w = B("rhill", 45, { k: 4 }); assert.match(w.cut, /trop courte .*il demande 50 min.*7 répétitions au lieu de 8/);
-// 30/30 : vitesse VO2max ; blocs de 3-4 min : allure I ; séries : une récup entre les deux
-assert.equal(B("rvo2", 40, { k: 0 }).steps.find(s => s.n).pace, P.VV);
-assert.equal(B("rvo2", 50, { k: 4 }).steps.find(s => s.n).pace, P.I);
-w = B("rvo2", 50, { k: 2 }); assert.equal(w.steps.filter(s => s.n).length, 2); assert.ok(w.steps.some(s => /entre les séries/.test(s.label)));
+// VO2max : côte = effort sans allure, récup au bouton Lap (redescente) ; 30/15 à plat : vitesse VO2max, 3 séries et une récup entre elles
+w = B("rvo2", 50, { k: 2 }); const hr = w.steps.find(s => s.n); assert.equal(hr.pace, null); assert.equal(w.spec.steps[0].s, 0, "échauffement jusqu'à la côte");
+assert.equal(w.spec.steps[1].steps[1].s, 0, "récup = redescente, Lap en bas"); assert.match(w.title, /côte/); assert.match(w.goal, /Helgerud/);
+w = B("rvo2", 50, { k: 1 }); assert.equal(w.steps.find(s => s.n).pace, P.VV); assert.equal(w.steps.filter(s => s.n).length, 3); assert.ok(w.steps.some(s => /entre les séries/.test(s.label)));
+// séance test : 3 efforts au bouton Lap, 2 récups de 30 min ; vitesse critique par la droite distance-temps
+w = B("rtest", 120); assert.equal(w.spec.steps.filter(x => x.t === "interval").map(x => x.s).join(), "0,0,0"); assert.equal(w.spec.steps.filter(x => x.t === "recovery" && x.s === 1800).length, 2);
+assert.ok(w.spec.name.length <= 31 && /Galbraith/.test(w.goal));
+{ const cs = 1000 / 250, dp = 150, tm = S.TEST.dists.map(m => Math.round((m - dp) / cs)), r = S.csFromTest(tm);
+  near(r.cs, cs, .01, "vitesse critique retrouvée"); near(r.dp, dp, 5, "D' retrouvé"); near(r.pace, Math.round(250 / .935), 1, "seuil = vitesse critique − 6,5 %");
+  assert.ok(S.csFromTest([tm[0], null, tm[2]]), "2 temps suffisent"); assert.equal(S.csFromTest([tm[0], null, null]), null); assert.equal(S.csFromTest([600, 600, 600]), null, "temps incohérents"); }
 // côtes : pas d'allure (effort), échauffement jusqu'au bouton Lap ; lignes droites sans cible
 w = B("rhill", 40, { k: 0 }); assert.equal(w.spec.steps[0].s, 0); assert.equal(w.spec.steps[1].steps[0].p, null); assert.match(w.goal, /périostite/);
 assert.equal(B("rstrides", 40).spec.steps[1].rep, 6);
@@ -76,7 +87,7 @@ assert.equal(S.fileName(B("rthr", 40, { k: 1 }).spec, "2026-11-26"), "2026-11-26
 assert.equal(S.fileName(B("rhill", 40).spec), "Cotes-1-6x10.fit");
 // tests/fixtures/montre_seances.json (lu par tests/test_garmin.py) : même contenu et même empreinte que seances.js aujourd'hui
 const FX = JSON.parse(read("fixtures/montre_seances.json")), P10 = S.paces(S.source({ races: { "10k": 2615 } }));
-[["rthr", 40, 1], ["rvo2", 50, 2], ["rhill", 40, 0]].forEach(([t, d, k], i) => {
+[["rthr", 40, 1], ["rvo2", 50, 2], ["rhill", 40, 0], ["rvo2", 50, 1], ["rtest", 120, 0]].forEach(([t, d, k], i) => {
   const v = S.build(t, d, { P: P10, k, wkKm: 40 }).spec;
   assert.equal(JSON.stringify({ ...v, sig: S.sig(v) }), JSON.stringify(FX[i]), `fixture ${t} à jour (sinon : la régénérer)`); });
 

@@ -40,68 +40,39 @@
  },
  {
   "v": 1,
-  "name": "VO2max #3 · 2×10×30/30",
+  "name": "VO2max #3 · 4×4' côte",
   "steps": [
    {
     "t": "warmup",
-    "s": 1080,
+    "s": 0,
     "p": null,
-    "n": "Échauffement"
+    "n": "Vers la côte"
    },
    {
-    "rep": 10,
+    "rep": 4,
     "steps": [
      {
       "t": "interval",
-      "s": 30,
-      "p": [
-       234,
-       250
-      ],
-      "n": "30 s 4:02"
+      "s": 240,
+      "p": null,
+      "n": "Côte VO2max"
      },
      {
       "t": "recovery",
-      "s": 30,
+      "s": 0,
       "p": null,
-      "n": "Trot"
-     }
-    ]
-   },
-   {
-    "t": "recovery",
-    "s": 150,
-    "p": null,
-    "n": "Récup séries"
-   },
-   {
-    "rep": 10,
-    "steps": [
-     {
-      "t": "interval",
-      "s": 30,
-      "p": [
-       234,
-       250
-      ],
-      "n": "30 s 4:02"
-     },
-     {
-      "t": "recovery",
-      "s": 30,
-      "p": null,
-      "n": "Trot"
+      "n": "Descente, Lap"
      }
     ]
    },
    {
     "t": "cooldown",
-    "s": 570,
+    "s": 600,
     "p": null,
     "n": "Retour au calme"
    }
   ],
-  "sig": "7db6a32e"
+  "sig": "be9efa52"
  },
  {
   "v": 1,
@@ -138,5 +109,145 @@
    }
   ],
   "sig": "e7340586"
+ },
+ {
+  "v": 1,
+  "name": "VO2max #2 · 3×8×30/15",
+  "steps": [
+   {
+    "t": "warmup",
+    "s": 1005,
+    "p": null,
+    "n": "Échauffement"
+   },
+   {
+    "rep": 8,
+    "steps": [
+     {
+      "t": "interval",
+      "s": 30,
+      "p": [
+       234,
+       250
+      ],
+      "n": "30 s 4:02"
+     },
+     {
+      "t": "recovery",
+      "s": 15,
+      "p": null,
+      "n": "Trot"
+     }
+    ]
+   },
+   {
+    "t": "recovery",
+    "s": 165,
+    "p": null,
+    "n": "Récup séries"
+   },
+   {
+    "rep": 8,
+    "steps": [
+     {
+      "t": "interval",
+      "s": 30,
+      "p": [
+       234,
+       250
+      ],
+      "n": "30 s 4:02"
+     },
+     {
+      "t": "recovery",
+      "s": 15,
+      "p": null,
+      "n": "Trot"
+     }
+    ]
+   },
+   {
+    "t": "recovery",
+    "s": 165,
+    "p": null,
+    "n": "Récup séries"
+   },
+   {
+    "rep": 8,
+    "steps": [
+     {
+      "t": "interval",
+      "s": 30,
+      "p": [
+       234,
+       250
+      ],
+      "n": "30 s 4:02"
+     },
+     {
+      "t": "recovery",
+      "s": 15,
+      "p": null,
+      "n": "Trot"
+     }
+    ]
+   },
+   {
+    "t": "cooldown",
+    "s": 585,
+    "p": null,
+    "n": "Retour au calme"
+   }
+  ],
+  "sig": "a4e18b53"
+ },
+ {
+  "v": 1,
+  "name": "Test seuil · 3600, 2400, 1200 m",
+  "steps": [
+   {
+    "t": "warmup",
+    "s": 900,
+    "p": null,
+    "n": "Échauffement"
+   },
+   {
+    "t": "interval",
+    "s": 0,
+    "p": null,
+    "n": "3600 m a fond"
+   },
+   {
+    "t": "recovery",
+    "s": 1800,
+    "p": null,
+    "n": "Recup 30 min"
+   },
+   {
+    "t": "interval",
+    "s": 0,
+    "p": null,
+    "n": "2400 m a fond"
+   },
+   {
+    "t": "recovery",
+    "s": 1800,
+    "p": null,
+    "n": "Recup 30 min"
+   },
+   {
+    "t": "interval",
+    "s": 0,
+    "p": null,
+    "n": "1200 m a fond"
+   },
+   {
+    "t": "cooldown",
+    "s": 600,
+    "p": null,
+    "n": "Retour au calme"
+   }
+  ],
+  "sig": "e1c0bad9"
  }
 ]

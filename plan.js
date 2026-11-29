@@ -46,6 +46,7 @@ const TYPES = {
   rthr: { l: "Seuil course", c: "#cf2f86", hard: 1, sport: "run" },
   rvo2: { l: "VO2max course", c: "#a3195b", hard: 1, sport: "run" },
   rhill: { l: "Côtes", c: "#8a3fa8", hard: 1, sport: "run" },
+  rtest: { l: "Test seuil course", c: "#6d1d8f", hard: 1, sport: "run" },
 };
 const isKey = t => !!(t && TYPES[t] && TYPES[t].hard && !TYPES[t].sport && t !== "longplus");
 const isLong = t => t === "long" || t === "longplus";
@@ -382,11 +383,11 @@ const RUN_EASY = 1.28;       // allure de footing = RUN_EASY × allure au seuil 
 const RUN_PACE0 = 300;       // allure seuil de repli (s/km) si le profil n'en donne pas
 // vitesse visée en fraction de la vitesse au seuil, cohérente avec RUN_ZONES (bilan.js) : < .78 récup, .78-.88 endurance, .88-.95 tempo, .95-1.02 seuil, > 1.02 VO2max
 const RUN_V = { foot: 1 / RUN_EASY, warm: .74, trot: .7, long: .76, strides: 1.05, tempo: .92, thr: .99, vo2: 1.06 };
-const RUN_IF = { rfoot: .65, rstrides: .68, rlong: .7, rtempo: .88, rthr: .97, rvo2: 1.08, rhill: .82 };   // intensité par type : charge = h × IF² × 100
+const RUN_IF = { rfoot: .65, rstrides: .68, rlong: .7, rtempo: .88, rthr: .97, rvo2: 1.08, rhill: .82, rtest: .85 };   // intensité par type : charge = h × IF² × 100
 const RUN_MIN = 20, RUN_GROW = 1.1, RUN_DELOAD = .7, RUN_LONG = 1.25;   // durée mini d'une course (min) ; +10 % sur la semaine d'avant ; semaine allégée ; sortie longue = 1,25 footing
 const RUN_COOL = 30;         // jour coché mais dur (clé, longue, jambes) : footing court et très facile, en plus de la séance du jour
-const RUN_HARDMIN = { rthr: 40, rvo2: 35, rhill: 35 };                           // durée minimale d'une séance dure (échauffement + efforts + retour au calme)
-const RUN_ALT_ONLY = new Set(["rlong", "rtempo", "rthr", "rvo2", "rhill"]);    // jamais sur un jour « en plus » (footing seulement)
+const RUN_HARDMIN = { rthr: 40, rvo2: 35, rhill: 35, rtest: 120 };                           // durée minimale d'une séance dure (échauffement + efforts + retour au calme)
+const RUN_ALT_ONLY = new Set(["rlong", "rtempo", "rthr", "rvo2", "rhill", "rtest"]);    // jamais sur un jour « en plus » (footing seulement)
 const RUN_MODES = ["auto", "reprise", "entretien", "progression"], RUN_SLOTS = ["none", "alt", "add"], RUN_DURS = [20, 30, 40, 45, 50, 60, 75, 90, 105, 120];
 const RPE_RUN = { trot: "2/10, très facile", easy: "3-4/10, tu peux parler", long: "3-4/10, très régulier", tempo: "6/10, soutenu", thr: "7-8/10, dur mais tenable", vo2: "9/10, très dur", strides: "7/10, vite mais relâché" };
 const RZ = [[.78, "#8e8e93"], [.88, "#2e8bff"], [.95, "#3fbf5f"], [1.02, "#ffc21a"], [99, "#ff6a2a"]];   // couleurs des zones d'allure (comme RUN_ZONES de bilan.js)
@@ -532,6 +533,7 @@ function placeRuns(items, rc, ph, ctx, mon, upto) {
 // o : { P (allures Seances.paces), k (palier), wkKm (km par semaine), hr (seuil cardio course) }
 function buildRun(type, durMin, thr, o = {}) {
   thr = thr || RUN_PACE0;
+  if (type === "rtest" && window.Seances) durMin = Seances.TEST.min;     // durée fixe : 3 efforts et 2 × 30 min de récup
   if (window.Seances && Seances.KEY.has(type)) {
     const P = o.P || Seances.paces(Seances.source({ fallback: thr })), w = Seances.build(type, durMin, { ...o, P });
     if (w) return { ...w, tss: runTss(type, durMin), thr: P.T, key: true };
@@ -1355,7 +1357,8 @@ function renderKey(Wc, KW) {
   if (!window.Seances) return "";
   const L = ladderFor(S.all || [], Wc.mon), X = window.Reprise && Reprise._, RK = runKeyCtx(), pr = (window.Recup && Recup.data && Recup.data.profile) || {};
   const pal = {}, palDone = {}; ["rthr", "rhill", "rvo2"].forEach(t => { pal[t] = palFor(t, addDays(new Date(), 1)); palDone[t] = new Set(palLog().filter(x => x.t === t && x.ok).map(x => x.k)); });
-  return Seances.cardHtml({ P: RK.P, key: KW.cur, next: KW.next, pal, palDone, lt: pr.run && pr.run.lt,
+  const tests = window.Course && Course._.testsGet ? Course._.testsGet() : [];
+  return Seances.cardHtml({ P: RK.P, key: KW.cur, next: KW.next, pal, palDone, lt: pr.run && pr.run.lt, lastTest: tests.length ? tests[tests.length - 1].d : null, auto: Charge.runAuto(),
     reprise: L ? { k: L.k, light: L.light, nextKey: X && X.nextKey ? X.nextKey(L.k) : null } : null });
 }
 // sans ouvrir le Plan (appelé par la Synthèse) : la séance de la semaine part quand même vers la montre

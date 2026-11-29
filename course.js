@@ -136,14 +136,18 @@ function thrSeries(ests, base, now = Date.now()) {
   if (!(base > 0)) return null;
   const ok = [], skip = [];
   ests.slice().sort((a, b) => a.t - b.t).forEach(e => {
+    if (e.test) { if (e.pace > 0) ok.push(e); return; }
     const why = !(e.pace > 0) ? "pas d'estimation" : e.hr < e.lthr - AUTO.hrLo ? "trop facile pour juger du seuil" : e.hr > e.lthr + AUTO.hrHi ? "cardio au-dessus du seuil" : e.ready != null && e.ready < AUTO.ready ? `récup du matin basse (${Math.round(e.ready)})` : null;
     (why ? skip.push({ t: e.t, id: e.id, why }) : ok.push(e)); });
   if (!ok.length) return null;
   let cur = base, last = null; const hist = [];
   ok.forEach(e => {
-    if (last != null && e.t - last > AUTO.stale * DAY) cur = base;          // longue coupure : on repart du 10 km prédit
-    cur += Math.max(-AUTO.step, Math.min(AUTO.step, AUTO.k * (e.pace - cur)));
-    hist.push({ t: e.t, id: e.id, est: e.pace, val: Math.round(cur) }); last = e.t;
+    if (e.test) cur = e.pace;                                               // test de vitesse critique : il remplace le seuil, sans borne
+    else {
+      if (last != null && e.t - last > AUTO.stale * DAY) cur = base;        // longue coupure : on repart du 10 km prédit
+      cur += Math.max(-AUTO.step, Math.min(AUTO.step, AUTO.k * (e.pace - cur)));
+    }
+    hist.push({ t: e.t, id: e.id, est: e.pace, val: Math.round(cur), ...(e.test ? { test: 1 } : {}) }); last = e.t;
   });
   const idle = (now - last) / DAY - AUTO.stale;
   if (idle > 0) cur += Math.min(1, idle / AUTO.back) * (base - cur);
@@ -212,9 +216,24 @@ function setThr(sec) {
   ls.set(K_THR_AT, String(ts));
   if (window.Sync && window.Sync.push) window.Sync.push("reglages", [{ id: K_THR, ts, v: sec == null ? null : Math.round(sec) }]);
 }
+// tests de seuil (séance test de vitesse critique) : [{ d, t: [s 3600, s 2400, s 1200], pace }], 12 au plus, synchronisés (élément runThrTest)
+const K_TEST = "runThrTest", K_TEST_AT = "runThrTestAt";
+const okTest = x => x && /^\d{4}-\d\d-\d\d$/.test(x.d) && Array.isArray(x.t) && x.t.length === 3 && x.t.every(v => v == null || (v > 0 && v < 7200));
+function testsGet() { let L = null; try { L = JSON.parse(ls.get(K_TEST)); } catch (e) {} return Array.isArray(L) ? L.filter(okTest) : []; }
+function testsSet(L) {
+  const ts = Date.now(), v = L.filter(okTest).sort((a, b) => a.d < b.d ? -1 : 1).slice(-12);
+  ls.set(K_TEST, JSON.stringify(v)); ls.set(K_TEST_AT, String(ts));
+  if (window.Sync && window.Sync.push) window.Sync.push("reglages", [{ id: K_TEST, ts, v }]);
+}
+function testAdd(d, times) {
+  const Se = window.Seances, r = Se && Se.csFromTest(times); if (!r) return null;
+  testsSet(testsGet().filter(x => x.d !== d).concat([{ d, t: times.map(v => v || null) }])); return r;
+}
 if (window.Sync && window.Sync.register) window.Sync.register("reglages", {
-  local() { const it = thrItem(); return it ? [it] : []; },
+  local() { const it = thrItem(), at = +ls.get(K_TEST_AT) || 0; return (it ? [it] : []).concat(at ? [{ id: K_TEST, ts: at, v: testsGet() }] : []); },
   apply(items) {
+    const tt = items.find(x => x.id === K_TEST);
+    if (tt && tt.ts > (+ls.get(K_TEST_AT) || 0) && Array.isArray(tt.v)) { ls.set(K_TEST, JSON.stringify(tt.v.filter(okTest))); ls.set(K_TEST_AT, String(tt.ts)); autoRefresh().then(ch => { if (ch && window.Nav) window.Nav.apply(); }); }
     const it = items.find(x => x.id === K_THR); if (!it || !(it.ts > thrAt())) return;
     const [lo, hi] = window.Charge.RUN_PACE_RANGE, before = thrOwn();
     if (it.v == null) ls.del(K_THR); else if (+it.v >= lo && +it.v <= hi) ls.set(K_THR, String(Math.round(+it.v))); else return;
@@ -412,6 +431,7 @@ async function autoRefresh() {
   if (autoBusy) return autoBusy;
   const run = async () => {
     if (!(window.Recup && window.Recup.data) || !window.Bilan || !window.Bilan.stream || !(S.all || []).length) return false;
+    if (!window.Seances) return false;
     const P = runP(), lthr = num(ltOf(P).hr), B = baseOf(P); if (!lthr || !B) return false;
     const cache = jget(K_EST) || {}, ests = [];
     for (const a of blockCands(S.all, Date.now(), AUTO.days)) {
@@ -420,6 +440,7 @@ async function autoRefresh() {
       const e = cache[key]; if (e) ests.push({ t: T(a), id: a.id, pace: e.pace, hr: e.hr, lthr, ready: readyOn(T(a)) });
     }
     jset(K_EST, Object.fromEntries(Object.entries(cache).slice(-60)));
+    testsGet().forEach(x => { const r = window.Seances && window.Seances.csFromTest(x.t); if (r) ests.push({ t: dayMs(x.d) + 12 * 3600e3, id: "test:" + x.d, pace: r.pace, test: true, cs: r.cs }); });
     const R = thrSeries(ests, B.pace), old = jget(K_AUTO);
     if (R) R.baseTxt = B.txt;
     jset(K_AUTO, R);
@@ -438,16 +459,28 @@ function blkAuto() {
   const A = jget(K_AUTO), own = thrOwn(), acts = new Map((S.all || []).map(a => [a.id, a]));
   const head = `<h4>Ton seuil calculé <small>mis à jour à chaque séance seuil</small></h4>`;
   const how = `<p class="note">Chaque séance seuil retenue rapproche ton seuil de son estimation (40 %, ${AUTO.step} s/km au plus par séance). Retenue si le cardio de fin de bloc est entre ${AUTO.hrLo} bpm sous ton seuil cardio et ${AUTO.hrHi} au-dessus, et la récup du matin à ${AUTO.ready} ou plus. Sans séance seuil pendant 6 semaines, il revient doucement vers ton 10 km prédit.</p>`;
-  if (!A) return `<div class="pg-box pg-wide" id="crAuto">${head}<p class="bm-p">Pas encore de séance seuil retenue : ton seuil vient de ton 10 km prédit par Garmin. Il se calculera dès ta prochaine séance seuil (blocs de 4 min, récup courte).</p>${how}</div>`;
-  const nm = id => { const a = acts.get(id); return a ? `<button class="lnk" data-bilan="${id}">${esc(a.n)}</button>` : "séance"; };
-  const rows = A.hist.map(h => ({ t: h.t, html: `<tr><td>${dShort(h.t)}</td><td>${nm(h.id)}</td><td>${paceT(h.est)}</td><td><b>${paceT(h.val)}</b></td></tr>` }))
+  if (!A) return `<div class="pg-box pg-wide" id="crAuto">${head}<p class="bm-p">Pas encore de séance seuil retenue : ton seuil vient de ton 10 km prédit par Garmin. Il se calculera dès ta prochaine séance seuil (blocs de 4 min, récup courte).</p>${how}${testForm()}</div>`;
+  const nm = id => { if (String(id).startsWith("test:")) return "Test de vitesse critique"; const a = acts.get(id); return a ? `<button class="lnk" data-bilan="${id}">${esc(a.n)}</button>` : "séance"; };
+  const rows = A.hist.map(h => ({ t: h.t, html: `<tr${h.test ? ' class="crtest"' : ""}><td>${dShort(h.t)}</td><td>${nm(h.id)}</td><td>${paceT(h.est)}</td><td><b>${paceT(h.val)}</b></td></tr>` }))
     .concat((A.skip || []).map(h => ({ t: h.t, html: `<tr class="crskip"><td>${dShort(h.t)}</td><td>${nm(h.id)}</td><td colspan="2">écartée : ${esc(h.why)}</td></tr>` })))
     .sort((a, b) => b.t - a.t).map(r => r.html).join("");
   const ctl = A.flag ? `<span class="crwarn">Écart de ${Math.abs(A.gap)} s/km avec ton 10 km prédit (seuil attendu ${paceT(A.base)}) : à confirmer par un test de 30 min.</span>` : `Cohérent avec ton 10 km prédit (seuil attendu ${paceT(A.base)}, écart ${A.gap > 0 ? "+" : A.gap < 0 ? "−" : ""}${Math.abs(A.gap)} s).`;
   return `<div class="pg-box pg-wide" id="crAuto">${head}
-    <p class="bm-p">Seuil calculé : <b>${paceT(A.pace)} /km</b> sur ${A.n} séance${A.n > 1 ? "s" : ""} seuil (dernière le ${dLong(A.last)}). ${ctl}${own ? ` <b>Ton réglage à la main (${paceT(own)}) passe avant</b> : « Revenir au calcul » pour le suivre.` : ""}</p>
-    <table class="crauto"><thead><tr><th>Date</th><th>Séance</th><th>Estimation</th><th>Seuil après</th></tr></thead><tbody>${rows}</tbody></table>${how}</div>`;
+    <p class="bm-p">Seuil calculé : <b>${paceT(A.pace)} /km</b> sur ${A.n} séance${A.n > 1 ? "s" : ""} seuil ou test${A.n > 1 ? "s" : ""} (dernière le ${dLong(A.last)}). ${ctl}${own ? ` <b>Ton réglage à la main (${paceT(own)}) passe avant</b> : « Revenir au calcul » pour le suivre.` : ""}</p>
+    <table class="crauto"><thead><tr><th>Date</th><th>Séance</th><th>Estimation</th><th>Seuil après</th></tr></thead><tbody>${rows}</tbody></table>${how}${testForm()}</div>`;
 }
+// saisie du résultat d'un test (3600, 2400, 1200 m) : les temps donnent la vitesse critique, le seuil en part (Seances.csFromTest)
+function testForm() {
+  const L = testsGet(), last = L[L.length - 1], r = last && window.Seances && window.Seances.csFromTest(last.t);
+  const f = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "–";
+  return `<details class="crtestf"${C.testOpen ? " open" : ""}><summary>Résultat d'un test seuil (3600, 2400, 1200 m)</summary>
+    ${last ? `<p class="note">Dernier test, le ${dLong(dayMs(last.d))} : ${last.t.map(f).join(" · ")}${r ? ` → vitesse critique ${paceT(1000 / r.cs)} /km, seuil ${paceT(r.pace)} /km` : ""}. <button class="lnk" data-tdel="${last.d}">Retirer</button></p>` : ""}
+    <form class="crtform" autocomplete="off"><label>Date <input type="date" name="d" value="${window.Charge.ymd(new Date())}" max="${window.Charge.ymd(new Date())}"></label>
+      <label>3600 m <input type="text" name="t0" inputmode="numeric" placeholder="m:ss" size="6"></label><label>2400 m <input type="text" name="t1" inputmode="numeric" placeholder="m:ss" size="6"></label><label>1200 m <input type="text" name="t2" inputmode="numeric" placeholder="m:ss" size="6"></label>
+      <button class="btn crbtn" type="submit">Enregistrer</button></form><p class="note crtmsg" role="status">${C.tmsg || ""}</p>
+    <p class="note">Les 3 temps (2 au moins) donnent ta vitesse critique par la droite distance-temps ; ton seuil est pris 6,5 % plus lent. Le test remplace ton seuil calculé, puis les séances seuil reprennent la main.</p></details>`;
+}
+const parseTime = v => { const m = /^\s*(\d{1,2})[:'.,h](\d{2})\s*$/.exec(v || ""); return m && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
 
 // ------------------------------------------------------------------ Rendu de la carte
 function render(box) {
@@ -491,9 +524,16 @@ function bind(box, P) {
     apply(r.sec, b.closest(".crsrc").querySelector(".crl").textContent.toLowerCase());
   });
   const g = box.querySelector("[data-garmin]"); if (g) g.onclick = () => apply(null);
+  const after = () => { C.testOpen = true; autoRefresh().then(() => box._after ? box._after() : again()); };
+  const tf = box.querySelector(".crtform");
+  if (tf) tf.onsubmit = e => { e.preventDefault(); const t = ["t0", "t1", "t2"].map(n => parseTime(tf.elements[n].value)), d = tf.elements.d.value;
+    if (!/^\d{4}-\d\d-\d\d$/.test(d) || t.filter(Boolean).length < 2) { box.querySelector(".crtmsg").textContent = "Entre la date et au moins 2 temps au format m:ss."; return; }
+    const r = testAdd(d, t); if (!r) { box.querySelector(".crtmsg").textContent = "Ces temps ne donnent pas une vitesse critique plausible : vérifie-les."; return; }
+    C.tmsg = `Enregistré : vitesse critique ${paceT(1000 / r.cs)} /km, seuil ${paceT(r.pace)} /km.`; after(); };
+  box.querySelectorAll("[data-tdel]").forEach(b => b.onclick = () => { testsSet(testsGet().filter(x => x.d !== b.dataset.tdel)); C.tmsg = "Test retiré."; after(); });
   const f = box.querySelector(".crown");
   if (f) f.onsubmit = e => { e.preventDefault(); const r = parsePace(f.querySelector(".crin").value); if (!r.ok) { box.querySelector(".crmsg").textContent = r.msg; C.msg = r.msg; return; } apply(r.sec, "saisie"); };
 }
 
-window.Course = { render, renderThr, autoRefresh, AUTO, blockEst, blockLine, bindUse, _: { setThr, thrOwn, thrItem, riegelD60, paceOfD60, effPoints, median, medianAt, medianSeries, effChange, effRecent, thrFromEfforts, thrFromPrediction, workBlocks, thrFromBlocks, blockCands, blockLine, keyT, thrSeries, AUTO, BLK, parsePace, histSeries, valueAt, variation, weeklyKm, gauge, gaugeZone, seriesVar, mondayOf, EFF, THR, GAUGE, RIEGEL } };
+window.Course = { render, renderThr, autoRefresh, AUTO, blockEst, blockLine, bindUse, _: { setThr, thrOwn, thrItem, riegelD60, paceOfD60, effPoints, median, medianAt, medianSeries, effChange, effRecent, thrFromEfforts, thrFromPrediction, workBlocks, thrFromBlocks, blockCands, blockLine, keyT, thrSeries, AUTO, parseTime, testsGet, BLK, parsePace, histSeries, valueAt, variation, weeklyKm, gauge, gaugeZone, seriesVar, mondayOf, EFF, THR, GAUGE, RIEGEL } };
 })();
