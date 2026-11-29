@@ -142,6 +142,42 @@ cols.reglages.apply([]); cols.reglages.apply([{ id: "runThrPace", ts: 1, v: 300 
 delete store.runThrPaceAt; same(cols.reglages.local(), [], "état initial");
 store.runThrPace = "230"; assert.equal(cols.reglages.local().length, 1, "réglage existant sans date : envoyé à la première synchro"); delete store.runThrPace;
 
+// ------------------------------------------------------------------ Seuil d'après les blocs d'une séance seuil
+{
+  const st = JSON.parse(read("fixtures/run_seuil.json")), run1 = { lt: { hr: 178 } };   // Seuil #1 3 × 4' du 29/11/2026, sans GPS
+  const B = C.workBlocks(st);
+  assert.equal(B.length, 3, "3 blocs de 4 min trouvés");
+  B.forEach(b => { assert.ok(b.sec >= 220 && b.sec <= 250, `bloc de ~4 min (${b.sec} s)`); near(3600 / b.v, 258, 3, "blocs à ~4:18"); });
+  assert.ok(B[2].hr > B[0].hr + 5, "le cardio monte d'un bloc à l'autre");
+  const e = C.thrFromBlocks(st, run1, 44);
+  assert.equal(e.how, "band", "fin de bloc à 176 bpm pour un seuil à 178 : allure seuil");
+  near(e.pace, 262, 1, "seuil estimé ≈ 4:22 (blocs + 4 s)"); assert.equal(e.n, 3);
+  assert.equal(C.thrFromBlocks(st, {}, 44), null, "sans seuil cardio, pas d'estimation");
+  const lo = C.thrFromBlocks(st, { lt: { hr: 195 } }, 44);
+  assert.equal(lo.how, "below"); near(lo.pace, Math.round(e.raw * (lo.hr + 10 - 44) / (195 - 44) + 4), 1, "cardio sous le seuil : vitesse ramenée au seuil en réserve cardiaque, 10 bpm de retard crédités");
+  // estimation continue aux bords de la bande (avant : 4:22 à 186 bpm de seuil, 4:04 à 186,5)
+  for (const l of [e.hr + 9.9, e.hr - 2.9]) { const a = C.thrFromBlocks(st, { lt: { hr: l } }, 44), b = C.thrFromBlocks(st, { lt: { hr: l + .2 } }, 44); assert.ok(Math.abs(a.pace - b.pace) <= 1, `pas de saut au bord de la bande (${a.pace} → ${b.pace})`); }
+  // VO2max 5 × 3' r 2'30 : mêmes blocs, récups allongées → écartée
+  const vo2 = (() => { const out = { ...st, v: [], h: [], a: [] }; let last = 0;
+    B.forEach((b, k) => { const pad = k ? 30 : 0; for (let i = last; i < b.i0; i++) out.v.push(st.v[i]), out.h.push(st.h[i]), out.a.push(st.a[i]);
+      for (let i = 0; i < pad; i++) out.v.push(80), out.h.push(130), out.a.push(st.a[b.i0]); for (let i = b.i0; i < b.i1; i++) out.v.push(st.v[i]), out.h.push(st.h[i]), out.a.push(st.a[i]); last = b.i1; });
+    for (let i = last; i < st.v.length; i++) out.v.push(st.v[i]), out.h.push(st.h[i]), out.a.push(st.a[i]); return out; })();
+  assert.equal(C.workBlocks(vo2).length, 3, "VO2max : 3 blocs"); assert.equal(C.thrFromBlocks(vo2, run1, 44), null, "récups ≥ la moitié d'un bloc (VO2max) : pas d'estimation");
+  assert.ok(lo.pace < e.pace, "donc un seuil plus rapide");
+  assert.equal(C.thrFromBlocks(st, { lt: { hr: 205 } }, 44), null, "cardio 25 bpm sous le seuil : trop facile pour juger");
+  assert.ok(C.thrFromBlocks(st, { lt: { hr: 165 } }, 44).pace > e.raw + 4, "au-dessus du seuil cardio : plus lent que les blocs");
+  // côte : même flux avec 4 m de D+ par point dans les blocs
+  const inB = i => B.find(b => i >= b.i0 && i < b.i1);
+  const hill = { ...st, a: st.a.map((x, i) => inB(i) ? x + 4 * (i - inB(i).i0) : x) };
+  assert.equal(C.thrFromBlocks(hill, run1, 44), null, "blocs en côte ignorés");
+  for (const f of ["fixtures/run-stream-24617053367.json", "fixtures/run-stream-24664940965.json"]) assert.equal(C.thrFromBlocks(JSON.parse(read(f)), run1, 44), null, `footing : pas d'estimation (${f})`);
+  assert.equal(C.workBlocks(null).length, 0); assert.equal(C.workBlocks({ v: [], dt: 5 }).length, 0);
+  // candidates : récentes, dehors, avec du temps en zones 4-5
+  const cands = C.blockCands([run({ days: 2, mt: 3000, hz: [0, 0, 0, 400, 0] }), run({ days: 30, mt: 3000, hz: [0, 0, 0, 400, 0] }), run({ days: 1, mt: 3000, hz: [0, 3000, 0, 0, 0] }),
+    run({ days: 1, mt: 3000, t: "treadmill_running", hz: [0, 0, 0, 400, 0] }), run({ days: 5, mt: 2400, hz: [0, 0, 0, 200, 200] })], NOW);
+  assert.equal(cands.length, 2, "21 jours, dehors, ≥ 5 min en zones 4-5"); assert.ok(cands[0].dt > cands[1].dt, "la plus récente d'abord");
+}
+
 // ------------------------------------------------------------------ Contrôle sur les vraies données (ordre de grandeur, sans forcer)
 const acts = JSON.parse(read("../data/activities.json")).map(a => ({ ...a, km: a.m / 1000, dt: new Date(a.d) }));
 const real = C.effPoints(acts, { lt: { pace: 232, hr: 175 } }, NOW), q = (y, m0) => { const w = real.filter(p => { const d = new Date(p.t); return d.getFullYear() === y && d.getMonth() >= m0 && d.getMonth() < m0 + 3; }); return w.length ? C.median(w.map(p => p.v)) : null; };
@@ -152,4 +188,4 @@ assert.ok(real.length > 20, "sorties retenues : " + real.length); // observé le
 assert.ok(spring25 > 240 && spring25 < 420 && spring26 > 240 && spring26 < 420, "ordre de grandeur");
 assert.ok(spring26 < spring25, "plus rapide au printemps 2026 qu'au printemps 2025");
 console.log(`ok course : ${real.length} sorties retenues sur les vraies données ; médiane par trimestre (allure à 145 bpm) ${qs.join(" · ")}`);
-console.log("ok course : Riegel, sélection et valeur de l'efficacité, seuil depuis les efforts, saisie m:ss, variations avec trous, jauge et mode reprise, indicateurs");
+console.log("ok course : Riegel, sélection et valeur de l'efficacité, seuil depuis les efforts et depuis les blocs d'une séance seuil, saisie m:ss, variations avec trous, jauge et mode reprise, indicateurs");
