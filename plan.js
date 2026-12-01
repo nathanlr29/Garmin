@@ -20,7 +20,8 @@ const GOAL0 = { ftp: 300, vo2: 65.5, date: "2026-12-31" };
 const START0 = "2026-10-05";  // lundi : début du premier bloc
 const DAYN = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 const dl = d => DAYN[d].toLowerCase();
-const DURS = [45, 60, 75, 90, 105, 120, 150, 180, 210, 240, 270, 300];
+const DURS = [45, 60, 75, 90, 105, 120, 150, 180, 210, 240, 270, 300, 330, 360, 420, 480, 540, 600];
+const DUR_IN = 300, DUR_OUT = 600;   // durée max d'une séance : 5 h en semaine / sur MyWhoosh, 10 h dehors le week-end (demande de Nathan du 01/12/2026)
 const TYPES = {
   // couleur = zone dominante de la séance, comme sur MyWhoosh / Zwift (gris Z1, bleu Z2, vert Z3, jaune Z4, orange Z5, rouge Z6)
   // old : séance retirée le 20/10/2026 (tri des séances) ; gardée pour afficher les semaines déjà générées, jamais proposée
@@ -151,7 +152,7 @@ function habitSets() {  // jours vélo déduits de tes 8 dernières semaines
   const days = order.filter(o => o.n > 0).slice(0, count).map(o => o.i);
   if (days.length < count) [1, 3, 5, 6, 2, 0, 4].forEach(d => { if (days.length < count && !days.includes(d)) days.push(d); });
   return days.sort((a, b) => a - b).map(d => { const b = h.by[d], out = d >= 5 && b.indoor < .6; let dur = DURS.reduce((a, x) => Math.abs(x - b.dur) < Math.abs(a - b.dur) ? x : a, 60);
-    if (!b.n) dur = d >= 5 ? 180 : 60; return { day: d, dur: clamp(dur, 45, out ? 300 : 120), place: out || b.indoor < .4 ? "out" : "mw" }; });
+    if (!b.n) dur = d >= 5 ? 180 : 60; return { day: d, dur: clamp(dur, 45, out ? DUR_OUT : 120), place: out || b.indoor < .4 ? "out" : "mw" }; });
 }
 function defaultCfg() {
   const sets = store2.get("planSets") || habitSets();  // on reprend les jours de l'ancienne version de l'onglet
@@ -206,7 +207,7 @@ function autoAvail(mon, acts = S.all || [], depth = AUTO.depth) {
     // durée max : 8 dernières semaines retenues
     const R8 = B.kept.slice(0, AUTO.durWeeks).flatMap(w => w.rides), we = d => d >= 5;
     const dur = d => { let L = R8.filter(r => r.d === d).map(r => r.min); if (L.length < AUTO.minRides) L = R8.filter(r => we(r.d) === we(d)).map(r => r.min);
-      const x = L.length ? (we(d) ? quant(L, .75) : med(L)) : (we(d) ? 180 : 60); return clamp(DURS.find(v => v >= x - 1e-9) || 300, 45, 300); };
+      const x = L.length ? (we(d) ? quant(L, .75) : med(L)) : (we(d) ? 180 : 60); return clamp(DURS.find(v => v >= x - 1e-9) || DUR_OUT, 45, we(d) ? DUR_OUT : DUR_IN); };
     const M = autoProb(W, "mus", "nMus");
     const mus = M.kept.length >= AUTO.minWeeks ? M.p.map(p => p >= AUTO.mus) : null;
     out = { avail, bike: bike.sort((a, b) => a - b), k, p: B.p, pm: M.p, weeks: B.kept.length, mus,
@@ -849,7 +850,7 @@ function build(type, durMin, ph) {
   } else if (type === "long") {  // séance fondatrice S3 (proposée le 14/10, appliquée le 20/10/2026) : endurance au cardio, sans tempo
     const cap = Math.round(lthr() * .83), hr0 = cap - 5;
     ramp(900, .5, .65, "Mise en route"); fill(600, .65, "Zone 2 au cardio"); cool(600); title = `Sortie longue ${fmtMin(durMin)} au cardio`;
-    goal = `La séance qui construit la tenue sur 250-300 km : tout en zone 2, au cardio et pas à la sensation. Sous ${hr0} bpm la première heure, puis jamais plus de ${cap} bpm, même si le groupe roule plus vite : laisse partir, ou reste dans les roues. Bosses : monte en souplesse, sans dépasser ${cap + 10} bpm. Mange dès la première heure, 60 à 90 g de sucre par heure, et 500 à 750 ml d'eau par heure. Repère : ton cardio ne doit pas monter de plus de 5 % à allure égale entre la première et la dernière heure.`;
+    goal = `La séance qui construit la tenue sur 250-300 km : tout en zone 2, au cardio et pas à la sensation. Sous ${hr0} bpm la première heure, puis jamais plus de ${cap} bpm, même si le groupe roule plus vite : laisse partir, ou reste dans les roues. Bosses : monte en souplesse, sans dépasser ${cap + 10} bpm. Mange dès la première heure, 60 à 90 g de sucre par heure, et 500 à 750 ml d'eau par heure. Repère : ton cardio ne doit pas monter de plus de 5 % à allure égale entre la première et la dernière heure.${durMin > 300 ? " Au-delà de 5 h : prévois au moins un arrêt pour remplir les bidons et acheter à manger (onglet Sortie, arrêts conseillés et carte Nutrition)." : ""}`;
   } else if (type === "grp") {
     ramp(900, .5, .65, "Mise en route"); free(Math.max(600, T - used() - 600), "Sortie de groupe"); cool(600); title = `Sortie de groupe ${fmtMin(durMin)}`;
     goal = "Ta séance dure de la semaine : elle remplace la séance VO2max. Prends des relais, suis les accélérations, mais roule à l'abri le reste du temps. Mange 60 g de sucre par heure. Le lendemain : endurance ou sortie longue au cardio, jamais une autre séance dure.";
@@ -1500,7 +1501,7 @@ const isYmd = s => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && ymd
 function cleanCfg(c) {
   if (!c || typeof c !== "object" || !Array.isArray(c.days) || c.days.length !== 7) return null;
   const days = c.days.map(d => { d = d && typeof d === "object" ? d : {};
-    const o = { bike: ["none", "mw", "out", "grp", "any"].includes(d.bike) ? d.bike : "none", dur: isNum(d.dur) ? clamp(Math.round(d.dur), 45, 300) : 60, muscu: d.muscu === true };
+    const o = { bike: ["none", "mw", "out", "grp", "any"].includes(d.bike) ? d.bike : "none", dur: isNum(d.dur) ? clamp(Math.round(d.dur), 45, DUR_OUT) : 60, muscu: d.muscu === true };
     if (RUN_SLOTS.includes(d.run)) o.run = d.run;
     if (isNum(d.runDur)) o.runDur = clamp(Math.round(d.runDur), RUN_MIN, 120);
     return o; });
