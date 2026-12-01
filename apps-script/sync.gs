@@ -337,3 +337,38 @@ function testEtapes() {
   var c = ai_({ kind: "chat", ctx: "Profil : FTP de travail 230 W. Nuit : 9 h 40, VFC 36 ms (zone normale 45-60).", msgs: [{ r: "u", t: "Quelle séance je fais aujourd'hui ?" }] });
   log("7. conversation : " + JSON.stringify(c).slice(0, 400));
 }
+
+// ---- Mises à jour obligatoires à 6 h, 12 h et 19 h (demande de Nathan du 01/12/2026)
+// Les crons de GitHub ne passent que 2 ou 3 fois par jour sur ce dépôt (relevé du 01/12/2026 : aucun passage
+// à 18 h 50, ni à l'heure) : c'est ce script qui lance le workflow « Mise à jour Garmin ».
+// Mise en route, une fois :
+//  1. GitHub > Settings > Developer settings > Fine-grained tokens : dépôt nathanlr29/Garmin seulement,
+//     permission « Actions : Read and write », rien d'autre ;
+//  2. propriété du script GH_TOKEN = ce jeton (jamais dans le dépôt) ;
+//  3. Paramètres du projet : fuseau horaire « (GMT+01:00) Paris » ;
+//  4. lancer planifierMaj() depuis l'éditeur (autorisation, puis 3 déclencheurs quotidiens), puis testMaj().
+var MAJ_H = [5, 11, 18];   // lancé vers 5 h 50, 11 h 50, 18 h 50 (± 15 min, précision d'Apps Script) : données en ligne vers 6 h, 12 h, 19 h
+var MAJ_URL = "https://api.github.com/repos/nathanlr29/Garmin/actions/workflows/update.yml/dispatches";
+
+function planifierMaj() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "lancerMaj") ScriptApp.deleteTrigger(t); });
+  MAJ_H.forEach(function (h) { ScriptApp.newTrigger("lancerMaj").timeBased().everyDays(1).atHour(h).nearMinute(50).create(); });
+  Logger.log("Déclencheurs posés à " + MAJ_H.map(function (h) { return h + " h 50"; }).join(", ") + " (fuseau du projet : " + Session.getScriptTimeZone() + ")");
+}
+
+function lancerMaj() {
+  var tok = PropertiesService.getScriptProperties().getProperty("GH_TOKEN");
+  if (!tok) throw new Error("propriété GH_TOKEN absente");
+  for (var i = 0; i < 3; i++) {   // 3 essais : GitHub répond parfois 5xx
+    var r = UrlFetchApp.fetch(MAJ_URL, { method: "post", contentType: "application/json", muteHttpExceptions: true,
+      headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+      payload: JSON.stringify({ ref: "main" }) });
+    var c = r.getResponseCode();
+    if (c === 204) return "ok";
+    if (c < 500) throw new Error("GitHub a refusé (" + c + ") : jeton expiré ou sans la permission Actions ?");
+    Utilities.sleep(20000);
+  }
+  throw new Error("GitHub injoignable après 3 essais");
+}
+
+function testMaj() { Logger.log("Mise à jour lancée : " + lancerMaj() + ". Elle apparaît dans l'onglet Actions du dépôt."); }
