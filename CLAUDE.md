@@ -7,7 +7,7 @@ Langue de l'interface et des échanges : **français**.
 ## Architecture
 
 - Aucun serveur. Tout est HTML/CSS/JS statique, sans framework ni build.
-- `.github/workflows/update.yml` (« Mise à jour Garmin ») tourne toutes les heures (minute 17), à la main et à chaque push :
+- `.github/workflows/update.yml` (« Mise à jour Garmin ») tourne toutes les heures (minute 17), à la main et à chaque push, **plus trois passages obligatoires à 6 h, 12 h et 19 h (heure de Paris)**, lancés à 5 h 50, 11 h 50 et 18 h 50 : deux lignes cron UTC (hiver `50 4,10,17`, été `50 3,9,16`), le job `horaire` ne laisse passer que celle du décalage du jour (demande de Nathan du 01/12/2026) :
   - il installe `garminconnect` et `fitdecode` puis lance `scripts/fetch_garmin.py` ;
   - `fetch_garmin.py` appelle aussi `scripts/montre.py` (séances clés course → calendrier Garmin, secret facultatif `SYNC_LINK`, voir « Séances clés course ») ;
   - il lance `scripts/fetch_poi.py` (points d'arrêt OpenStreetMap, voir « Points d'arrêt » ; un échec ne bloque rien) ;

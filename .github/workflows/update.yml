@@ -3,6 +3,11 @@ name: Mise à jour Garmin
 on:
   schedule:
     - cron: "17 * * * *"      # toutes les heures (GitHub peut décaler de quelques minutes)
+    # Passages obligatoires à 6 h, 12 h et 19 h (heure de Paris), lancés 10 min avant.
+    # GitHub ne connaît que l'UTC : une ligne pour l'heure d'hiver, une pour l'heure d'été,
+    # le job « horaire » ne laisse passer que celle qui correspond au décalage du jour.
+    - cron: "50 4,10,17 * * *"  # hiver (UTC+1) : 5 h 50, 11 h 50, 18 h 50 à Paris
+    - cron: "50 3,9,16 * * *"   # été (UTC+2) : 5 h 50, 11 h 50, 18 h 50 à Paris
   workflow_dispatch:           # bouton « Run workflow » pour forcer une mise à jour
     inputs:
       full:
@@ -22,7 +27,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  horaire:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.g.outputs.go }}
+    steps:
+      - id: g
+        env:
+          SCHED: ${{ github.event.schedule }}
+        run: |
+          off=$(TZ=Europe/Paris date +%z)
+          go=true
+          if [ "$SCHED" = "50 4,10,17 * * *" ] && [ "$off" != "+0100" ]; then go=false; fi
+          if [ "$SCHED" = "50 3,9,16 * * *" ] && [ "$off" != "+0200" ]; then go=false; fi
+          echo "Décalage de Paris $off, déclencheur « ${SCHED:-$GITHUB_EVENT_NAME} » : $go"
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
   update:
+    needs: horaire
+    if: needs.horaire.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30         # Pages peut rester bloqué en « updating_pages » plus de 10 min (14/10/2026)
     environment:
