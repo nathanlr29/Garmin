@@ -564,6 +564,10 @@ const near = (x, y, e, m) => assert.ok(Math.abs(x - y) <= e, `${m} : ${x} ≠ ${
   assert.ok(A2.p[3] < .5 && A2.p[3] >= .3, "p du jeudi entre 0,3 et 0,5 : " + A2.p[3]); assert.ok(A2.bike.includes(3), "jeudi gardé (hystérésis)");
   // historique trop court : pas de semaine type (le Plan garde le réglage enregistré ou celui par défaut)
   assert.equal(h.Plan._auto(MON, acts.filter(a => a.dt >= addD(MON, -21))), null);
+  // sorties de plus de 5 h (01/12/2026) : dimanches de 6 h 30 dehors → 7 h le dimanche ; en semaine, 5 h au plus
+  const acts3 = acts.map(a => a.dt.getDay() === 0 && a.t === "Ride" ? { ...a, mt: 6.5 * 3600 } : a.dt.getDay() === 2 && a.t === "VirtualRide" ? { ...a, mt: 7 * 3600 } : a);
+  const A3 = load({ acts: acts3 }).Plan._auto(MON, acts3);   // nouveau chargement : le cache est indexé par le nombre d'activités
+  assert.equal(A3.days[6].dur, 420, "dimanche : 6 h 30 → palier de 7 h"); assert.equal(A3.days[1].dur, 300, "mardi : 5 h au plus");
   // les réglages d'une semaine utilisent ces jours ; l'objectif et le départ enregistrés restent
   const c = h.Plan._cfgFor(MON); same(c.days.map(x => x.bike), A.days.map(x => x.bike)); assert.ok(c.goal && c.start);
   function addD(d, n) { const t = new Date(d); t.setDate(t.getDate() + n); return t; }
