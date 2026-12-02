@@ -6,7 +6,8 @@
   overflow:hidden;outline:none;overscroll-behavior:contain;-webkit-tap-highlight-color:transparent}
 #recap.on{opacity:1}
 html.rc-open,html.rc-open body{overflow:hidden}
-#recap .rc-gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#recap .rc-gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;opacity:0;transition:opacity .7s ease}
+#recap.ready .rc-gl{opacity:1}
 #recap .rc-svg{position:absolute;left:0;right:0;top:70px;bottom:45%;display:none}
 #recap.flat .rc-svg{display:block}
 #recap.flat.side .rc-svg{bottom:0;right:440px}
@@ -20,7 +21,7 @@ html.rc-open,html.rc-open body{overflow:hidden}
 #recap .rc-top{position:absolute;left:0;right:0;top:0;z-index:3;padding:calc(env(safe-area-inset-top) + 10px) 16px 6px}
 #recap .rc-bars{display:flex;gap:4px}
 #recap .rc-bars i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden}
-#recap .rc-bars i b{display:block;height:100%;width:0;background:#fff}
+#recap .rc-bars i b{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:left center;background:#fff;will-change:transform}
 #recap.paused .rc-bars i.cur b{opacity:.55}
 #recap .rc-head{display:flex;align-items:center;gap:8px;margin-top:10px}
 #recap .rc-brand{flex:1;display:flex;align-items:center;gap:8px;font:italic 800 21px/1 var(--font-num)}
@@ -76,8 +77,30 @@ html.rc-open,html.rc-open body{overflow:hidden}
 #recap .rc-actions .btn{background:transparent;color:#fff;border-color:#3a3a40;padding:9px 14px;font-size:14px}
 #recap .rc-actions .rc-share{background:var(--accent);border-color:var(--accent)}
 #recap .rc-actions .btn:disabled{opacity:.6}
-@media (max-width:380px){#recap .rc-card h2{font-size:25px}#recap .rc-ans{font-size:14.5px}#recap .rc-tiles b{font-size:17px}}
-@media (min-width:860px){#recap .rc-facts{grid-template-columns:1fr}}
+/* téléphone : cartes plus denses (la scène garde au moins la moitié de l'écran) */
+@media (max-width:600px){
+  #recap .rc-card{padding:13px 16px calc(env(safe-area-inset-bottom) + 12px)}
+  #recap .rc-card h2{margin:3px 0 6px;font-size:26px}
+  #recap .rc-ans{margin-bottom:8px;font-size:15px;line-height:1.36}
+  #recap .rc-big b{font-size:clamp(38px,10.5vw,52px)}
+  #recap .rc-ref{margin:5px 0 7px;font-size:13px;line-height:1.4}
+  #recap .rc-tiles>div{padding:6px 0}
+  #recap .rc-tiles b{font-size:18px}
+  #recap .rc-tiles small{font-size:11px}
+  #recap .rc-rows .rc-row{padding:5px 0;gap:8px}
+  #recap .rc-row b{font-size:19px}
+  #recap .rc-row em{font-size:12px}
+  #recap .rc-facts{grid-template-columns:1fr 1fr;gap:0 14px}
+  #recap .rc-facts .fact{display:block;padding:7px 0}
+  #recap .rc-facts .fact .n{font-size:25px;min-width:0}
+  #recap .rc-facts .fact .t{margin-top:3px;font-size:13.5px}
+  #recap .rc-facts .fact .t small{font-size:11px}
+  #recap .zbar{margin:24px 0 22px}
+  #recap .rc-split{margin:10px 0 6px}
+  #recap .rc-meth{margin-top:7px;font-size:10.5px}
+}
+@media (max-width:380px){#recap .rc-card h2{font-size:24px}#recap .rc-ans{font-size:14.5px}#recap .rc-tiles b{font-size:17px}}
+@media (max-height:700px){#recap .rc-meth{display:none}}
 @media (prefers-reduced-motion:reduce){#recap,#recap .rc-card.in{transition:none;animation:none}}
 /* ligne de la Synthèse */
 .rc-entry a{font-weight:600;color:var(--accent-ink)}

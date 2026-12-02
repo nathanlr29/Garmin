@@ -12,7 +12,8 @@
 // de la Synthèse ou l'adresse #recap (#recap=2026-10 pour un autre mois).
 (() => {
 const DAY = 864e5, pad = n => String(n).padStart(2, "0");
-const RCP = { win: 7, min: 3, key: "recapSeen", read: 7600, readIntro: 6200 };   // win : jours du mois où il s'ouvre seul ; min : séances (Strava : 3)
+// win : jours du mois où il s'ouvre seul ; min : séances (Strava : 3) ; readMin / readMax : temps de lecture d'un arrêt (ms, selon le texte)
+const RCP = { win: 7, min: 3, key: "recapSeen", readMin: 10000, readMax: 13500 };
 const THREE_URL = "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js";
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const MOIS_C = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -251,7 +252,7 @@ function slides(R) {
     const parts = ["bike", "run", "strength", "other"].filter(k => c[k].n);
     const bar = `<div class="rc-split" role="img" aria-label="Temps par sport">${parts.map(k => `<i style="flex:${c[k].sec};background:var(${SPORT[k][1]})"></i>`).join("")}</div>
       <div class="rc-leg">${parts.map(k => `<span><i style="background:var(${SPORT[k][1]})"></i>${SPORT[k][0]} <b>${c[k].n}</b> · ${hmTxt(c[k].sec)}</span>`).join("")}</div>`;
-    S.push({ id: "intro", title: `Ton mois ${deM(R.name)}`, read: RCP.readIntro,
+    S.push({ id: "intro", title: `Ton mois ${deM(R.name)}`,
       ans: `${c.n} séances sur ${c.days.size} jours, ${hmTxt(c.sec)} d'entraînement${rk ? ` : ${rk}` : ""}.`,
       html: bigN(hmTxt(c.sec), "", `${pill(c.sec, R.prev.sec)} sur ${pn} (${hmTxt(R.prev.sec)})${a != null ? ` · moyenne des 12 mois : ${hmTxt(a)}` : ""}`) + bar
         + meth("temps en mouvement ; muscu : durée de la séance", R.nHist ? `12 mois : ${R.nHist} mois d'historique` : "") });
@@ -260,7 +261,7 @@ function slides(R) {
   if (R.bike) {
     const B = R.bike, cmp = B.prevKm > 0 ? `${Math.abs(Math.round((B.km / B.prevKm - 1) * 100))} % de ${B.km >= B.prevKm ? "plus" : "moins"} qu'en ${pn}` : `rien en ${pn}`;
     S.push({ id: "velo", title: "À vélo", ans: `${kmTxt(B.km)} km en ${B.n} sortie${B.n > 1 ? "s" : ""}, ${cmp}${B.inN ? `, dont ${kmTxt(B.inKm)} km sur home trainer` : ""}.`,
-      html: bigN(kmTxt(B.km), "km", `${pill(B.km, B.prevKm)} sur ${pn} (${kmTxt(B.prevKm)} km)${B.avgKm != null ? ` · moyenne des 12 mois : ${kmTxt(B.avgKm)} km` : ""}`)
+      html: bigN(kmTxt(B.km), "km", `${pill(B.km, B.prevKm)} sur ${pn} (${kmTxt(B.prevKm)} km)${B.avgKm != null ? ` · moyenne 12 mois : ${kmTxt(B.avgKm)} km` : ""}`)
         + tiles([["Temps", hmTxt(B.sec), `${B.n} sortie${B.n > 1 ? "s" : ""}`],
           B.outN ? ["Dehors", `${kmTxt(B.outKm)} km`, `${B.outN} sortie${B.outN > 1 ? "s" : ""} · ${nf(B.el)} m D+`] : ["Dehors", "aucune", "tout sur home trainer"],
           B.inN ? ["Home trainer", hmTxt(B.inSec), `${B.inN} séance${B.inN > 1 ? "s" : ""}`] : null,
@@ -286,14 +287,14 @@ function slides(R) {
       html: bigN(`${G.active}`, `jours actifs sur ${G.dim}`, `${pill(G.active / G.dim, prevShare, { txt: `${G.prevActive} sur ${G.prevDim}` })} en ${pn}${R.avg.days != null ? ` · moyenne des 12 mois : ${nf(R.avg.days)} jours` : ""}`)
         + tiles([["Jour préféré", JOURS[G.top.day], `${G.top.n} séance${G.top.n > 1 ? "s" : ""}`], G.strength ? ["Muscu", `${G.strength} séance${G.strength > 1 ? "s" : ""}`, `${nf(G.strength / (G.dim / 7), 1)} par semaine`] : null,
           ["Repos", `${G.dim - G.active} jour${G.dim - G.active > 1 ? "s" : ""}`, "sans aucune séance"]])
-        + meth("une colonne par jour, une rangée par semaine (lundi à gauche)", "hauteur = durée, couleur = sport principal"), bars: "cal" });
+        + meth("un jour par colonne, une semaine par rangée, hauteur = durée"), bars: "cal" });
   }
   // 5. intensité et charge
   {
     const E = R.effort, z = window.Zones && E.hzT ? window.Zones.zbar(E.hz) : "";
     const cmp = E.avg ? `${Math.abs(Math.round((E.load / E.avg - 1) * 100))} % ${E.load >= E.avg ? "au-dessus" : "en dessous"} de ta moyenne des 12 mois (${nf(E.avg)})` : "";
     S.push({ id: "effort", title: "Intensité et charge", ans: `Charge du mois : ${nf(E.load)}${cmp ? `, ${cmp}` : ""}${E.easy != null ? ` ; ${nf(E.easy * 100)} % de ton temps cardio en facile, pour une cible de 80 %` : ""}.`,
-      html: bigN(nf(E.load), "de charge", `${E.avg ? `${pill(E.load, E.avg, { upGood: null })} sur ta moyenne` : ""}${R.nHist >= 3 && E.rank <= 3 ? `${E.avg ? " · " : ""}${rankMonth(E.rank, "chargé")}` : ""}`)
+      html: bigN(nf(E.load), "de charge", R.nHist >= 3 && E.rank <= 3 ? rankMonth(E.rank, "chargé") : "")
         + z + tiles([E.bigWeek ? ["Plus grosse semaine", nf(E.bigWeek.v), `du lundi ${E.bigWeek.mon.getDate()} ${MOIS_C[E.bigWeek.mon.getMonth()]}`] : null,
           E.bigDay && E.bigDay.v > 0 ? ["Plus grosse journée", nf(E.bigDay.v), dayTxt(new Date(R.y, R.m, E.bigDay.d))] : null,
           E.z3 != null ? ["Zone 3", `${nf(E.z3 * 100)} %`, E.z3 > .2 ? "au-dessus du repère de 20 %" : "sous le repère de 20 %"] : null])
@@ -332,14 +333,14 @@ function slides(R) {
           Z.best ? ["Meilleure nuit", `${nf(Z.best.score)}/100`, `${hmTxt(Z.best.sl)}, ${dayTxt(parse(Z.best.d))}`] : null,
           Z.hrv != null ? ["VFC moyenne", `${nf(Z.hrv)} ms`, P && P.hrv ? `${nf(P.hrv)} ms en ${pn}` : ""] : null,
           Z.rhr != null ? ["Cœur au repos", `${nf(Z.rhr)} bpm`, `au plus bas ${nf(Z.rhrMin)}`] : null])
-        + meth("colonnes : une nuit, hauteur = durée, trait = 8 h", "nuits datées du réveil"), bars: "sleep" });
+        + meth("une colonne par nuit (datée du réveil), trait = 8 h"), bars: "sleep" });
   }
   // 9. anecdotes et carte de chaleur, retour à Rennes
   if (R.facts.length || R.heat.length) {
     S.push({ id: "maison", title: "Le mois en anecdotes", heat: true,
       ans: R.heat.length ? `Retour à Rennes, avec ta carte de chaleur : ${R.heat.length} sortie${R.heat.length > 1 ? "s" : ""} dehors ce mois-ci.` : `Retour à Rennes : ton mois en quelques repères.`,
       html: `<div class="rc-facts">${R.facts.map(f => `<div class="fact"><div class="n">${esc(f.n)}</div><div class="t">${esc(f.t)}<small>${esc(f.sub)}</small></div></div>`).join("")}</div>`
-        + meth(R.heat.length ? "tracés tronqués autour du départ, comme dans Activités" : "", "repères : kouign-amann ≈ 430 kcal, Roc'h Ruz 385 m (IGN)") });
+        + meth(R.heat.length ? "tracés tronqués au départ, comme dans Activités" : "") });
   }
   // 10. toute la Bretagne : l'image du mois
   {
@@ -349,8 +350,11 @@ function slides(R) {
         ["Charge", nf(R.effort.load), R.effort.avg ? `moyenne ${nf(R.effort.avg)}` : ""], ["Niveau", `${nf(R.forme.from)} → ${nf(R.forme.to)}`, "d'entraînement"], Z ? ["Sommeil", hmTxt(Z.sl), "par nuit"] : null])
         + `<div class="rc-actions"><button class="btn rc-share" type="button">Partager l'image</button><button class="btn rc-again" type="button">Revoir</button><button class="btn rc-done" type="button">Fermer</button></div>` });
   }
+  S.forEach(x => { x.read = readOf(x); });
   return S;
 }
+// temps passé à un arrêt (après le trajet) : 10 s, plus 12 ms par caractère affiché, 13,5 s au plus (demande de Nathan : plus de temps dans chaque zone)
+const readOf = s => clamp(7000 + 12 * (s.ans + " " + s.html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").length, RCP.readMin, RCP.readMax);
 
 // ------------------------------------------------------------------ Fonctions pures : le fil
 const parsePath = d => (d || "").match(/[\d.]+\s+[\d.]+/g)?.map(p => p.split(/\s+/).map(Number)) || [];
@@ -500,13 +504,16 @@ function buildScene(T, canvas, R, SL, coast) {
   const view = { x: 0, y: 0, w: 1, h: 1, W: 1, H: 1 };
   const fitDist = w => w / 2 / (Math.tan(T.MathUtils.degToRad(camera.fov) / 2) * camera.aspect);
   const headAt = u => curve.getPointAt(clamp(u, 0, 1));
-  const dirAt = u => { const a = curve.getPointAt(clamp(u - .004, 0, 1)), b = curve.getPointAt(clamp(u + .004, 0, 1)); return new T.Vector2(b.x - a.x, b.z - a.z).normalize(); };
+  const dirAt = u => { const a = curve.getPointAt(clamp(u - .009, 0, 1)), b = curve.getPointAt(clamp(u + .009, 0, 1)); return new T.Vector2(b.x - a.x, b.z - a.z).normalize(); };
   const [ccx, ccz] = W(238, 272), center = new T.Vector3(ccx, 0, ccz);   // milieu de la Bretagne
   return {
     T, renderer, scene, camera, stops, bars, heat, hMat, curve, cam, goal, view, setDrawn, head, pearl, headAt, dirAt, fitDist, center, H, col,
     size(Wd, Hd, force) { if (force || view.W !== Wd || view.H !== Hd) { view.W = Wd; view.H = Hd; renderer.setSize(Wd, Hd, false); } },
     // zone regardée (x, y, w, h) dans le canevas W × H : le centre optique et le champ suivent cette zone, le reste du canevas la prolonge
     lens(v) { Object.assign(view, v); camera.aspect = v.w / v.h; camera.setViewOffset(v.w, v.h, -v.x, -v.y, v.W, v.H); camera.updateProjectionMatrix(); },
+    // compile les matières et envoie toute la géométrie à la carte graphique une fois, tout visible, avant la première image
+    warm() { const st = []; scene.traverse(o => { st.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+      try { renderer.compile(scene, camera); renderer.render(scene, camera); } catch (e) {} st.forEach(([o, v, f]) => { o.visible = v; o.frustumCulled = f; }); },
     dispose() { disposables.forEach(o => o.dispose && o.dispose()); renderer.dispose(); try { renderer.forceContextLoss(); } catch (e) {} },
   };
 }
@@ -546,7 +553,7 @@ async function open(o = {}) {
   } catch (e) { if (P && P.el === el) svgFallback(P); }
   if (!P || P.el !== el) return;
   el.querySelector(".rc-load").remove();
-  layout(P); go(P, 0);
+  layout(P); if (P.scene) P.scene.warm(); go(P, 0);
   P.last = performance.now(); P.raf = requestAnimationFrame(t => tick(P, t));
 }
 function loadScript(src, glob) {
@@ -591,29 +598,38 @@ function setPause(p, v, held) {
 function layout(p) {
   const W = innerWidth, H = innerHeight, side = W >= 860 && W > H * 1.05, card = p.el.querySelector(".rc-card"), top = p.el.querySelector(".rc-top").offsetHeight;
   p.el.classList.toggle("side", side);
+  // téléphone : la carte prend la hauteur de la plus haute (52 % de l'écran au plus, défile au-delà), pour que la scène garde le même cadre d'un arrêt à l'autre
+  if (!side) { const key = W + "x" + H; if (p.cardKey !== key) { const keep = card.innerHTML; let mx = 0; card.style.height = "auto";
+      p.SL.forEach((_, j) => { card.innerHTML = cardHtml(p, j); mx = Math.max(mx, card.scrollHeight); }); card.innerHTML = keep;
+      p.cardKey = key; p.cardH = Math.min(mx + 1, Math.round(H * .52)); }
+    card.style.height = p.cardH + "px"; } else { p.cardKey = null; card.style.height = ""; }
   const ch = side ? 0 : card.offsetHeight, cw = side ? card.offsetWidth + 24 : 0;
   p.viewT = side ? { x: 0, y: 0, w: W - cw, h: H, W, H } : { x: 0, y: top, w: W, h: Math.max(160, H - top - ch - 8), W, H };
   if (!p.view || p.view.W !== W || p.view.H !== H) p.view = { ...p.viewT };   // premier affichage, rotation : sans transition
   if (p.scene) { p.scene.size(W, H); p.scene.lens(p.view); }
 }
 
+function cardHtml(p, i) {
+  const s = p.SL[i], step = p.SL.filter(x => !x.final), k = step.indexOf(s);
+  return `<p class="rc-kick">${s.final ? "Toute la Bretagne" : `${esc(ROUTE.find(r => r[3] === s.id)[0])} · ${STOPS[s.id]}`}<span>${s.final ? "" : `étape ${k + 1} sur ${step.length}`}</span></p>
+    <h2>${esc(s.title)}</h2><p class="rc-ans">${s.ans}</p>${s.html}`;
+}
 function go(p, i) {
   if (i < 0 || i >= p.SL.length) return;
   const prevI = p.i, s = p.SL[i], card = p.el.querySelector(".rc-card");
   p.i = i; p.t = 0;
-  p.el.querySelectorAll(".rc-bars i").forEach((b, k) => { b.className = k < i ? "done" : k === i ? "cur" : ""; b.firstChild.style.width = k < i ? "100%" : "0"; });
-  const step = p.SL.filter(x => !x.final), k = step.indexOf(s);
+  p.el.querySelectorAll(".rc-bars i").forEach((b, k) => { b.className = k < i ? "done" : k === i ? "cur" : ""; b.firstChild.style.transform = `scaleX(${k < i ? 1 : 0})`; });
+  p.bar = p.el.querySelector(".rc-bars i.cur b");
   card.classList.remove("in"); void card.offsetWidth;
-  card.innerHTML = `<p class="rc-kick">${s.final ? "Toute la Bretagne" : `${esc(p.scene ? p.scene.stops[i].name : ROUTE.find(r => r[3] === s.id)[0])} · ${STOPS[s.id]}`}<span>${s.final ? "" : `étape ${k + 1} sur ${step.length}`}</span></p>
-    <h2>${esc(s.title)}</h2><p class="rc-ans">${s.ans}</p>${s.html}`;
+  card.innerHTML = cardHtml(p, i);
   card.classList.add("in"); card.scrollTop = 0;
   p.el.classList.toggle("final", !!s.final);
   layout(p);
   // trajet du fil jusqu'à l'arrêt
   const sc = p.scene, u1 = sc ? sc.stops[i].u : i / (p.SL.length - 1), du = Math.abs(u1 - p.u);
-  const dur = reduced() || prevI < 0 && i === 0 ? 0 : i < prevI ? 650 : clamp(900 + du * 9000, 1300, 3400);
+  const dur = reduced() || prevI < 0 && i === 0 ? 0 : i < prevI ? 900 : clamp(1100 + du * 11000, 1800, 4200);
   p.tr = { u0: p.u, u1, t0: performance.now(), dur, first: prevI < 0 };
-  if (prevI < 0 && sc) { sc.cam.t.copy(sc.center); sc.cam.d = sc.fitDist(CAMS.final.w) * 1.15; sc.cam.el = 1.15; sc.cam.az = -.2; p.tr.dur = reduced() ? 0 : 2400; p.tr.intro = true; }
+  if (prevI < 0 && sc) { sc.cam.t.copy(sc.center); sc.cam.d = sc.fitDist(CAMS.final.w) * 1.15; sc.cam.el = 1.15; sc.cam.az = -.2; sc.cam.v = null; p.tr.dur = reduced() ? 0 : 2800; p.tr.intro = true; }
   if (p.svg) p.svg.go(i, u1);
 }
 
@@ -624,12 +640,26 @@ function tick(p, now) {
   const s = p.SL[p.i], tr = p.tr, k = tr.dur ? clamp((now - tr.t0) / tr.dur, 0, 1) : 1, moving = k < 1;
   p.u = tr.u0 + (tr.u1 - tr.u0) * ease(k);
   // progression de la story : trajet + lecture ; dernier écran : pas d'avance automatique
-  if (!moving && !p.paused && !s.final) { p.t += dt * 1000; if (p.t >= (s.read || RCP.read)) go(p, p.i + 1); }
-  const bar = p.el.querySelector(".rc-bars i.cur b"); if (bar) bar.style.width = s.final ? "100%" : `${clamp(p.t / (s.read || RCP.read), 0, 1) * 100}%`;
-  if (p.scene) frame(p, now, dt, moving, k);
+  if (!moving && !p.paused && !s.final) { p.t += dt * 1000; if (p.t >= s.read) go(p, p.i + 1); }
+  if (p.bar) p.bar.style.transform = `scaleX(${s.final ? 1 : clamp(p.t / s.read, 0, 1).toFixed(4)})`;
+  if (p.scene) { frame(p, now, dt, moving, k); adapt(p, raw); if (!p.shown) { p.shown = true; p.el.classList.add("ready"); } }
   p.raf = requestAnimationFrame(t => tick(p, t));
 }
 
+// résolution adaptative : si les images dépassent ~22 ms en moyenne (moins de 45 par seconde), on baisse la définition (2 → 1,5 → 1,25)
+function adapt(p, raw) {
+  const sc = p.scene, q = p.perf || (p.perf = { n: 0, s: 0 });
+  if (p.paused || document.hidden || raw > .5) return;
+  q.n++; q.s += raw; if (q.n < 90) return;
+  const avg = q.s / q.n, pr = sc.renderer.getPixelRatio(); q.n = q.s = 0;
+  if (avg > 1 / 45 && pr > 1.25) { sc.renderer.setPixelRatio(Math.max(1.25, pr - .5)); sc.size(p.view.W, p.view.H, true); sc.lens(p.view); }
+}
+// amortisseur critique (vitesse continue, comme SmoothDamp) : la caméra rejoint son objectif en ≈ sm s, sans à-coup quand l'objectif change
+function damp(o, k, v, goal, sm, dt) {
+  if (!(sm > 0)) { o[k] = goal; v[k] = 0; return; }
+  const w = 2 / sm, x = w * dt, e = 1 / (1 + x + .48 * x * x + .235 * x * x * x), c = o[k] - goal, t = (v[k] + w * c) * dt;
+  v[k] = (v[k] - w * t) * e; o[k] = goal + (c + t) * e;
+}
 function frame(p, now, dt, moving, k) {
   const sc = p.scene, T = sc.T, s = p.SL[p.i], st = sc.stops[p.i], cam = sc.cam, goal = sc.goal, red = reduced();
   // la carte change de hauteur d'un arrêt à l'autre (téléphone) : la zone regardée suit en douceur
@@ -648,9 +678,10 @@ function frame(p, now, dt, moving, k) {
     const d = sc.dirAt(Math.max(.002, st.u - .01)), base = st.c.az != null ? st.c.az : Math.atan2(-d.x, -d.y) + st.c.turn;
     goal.t.copy(st.focus); goal.d = sc.fitDist(st.c.w); goal.el = st.c.el; goal.az = base + (red ? 0 : (p.t / 1000) * .045);
   }
-  const kk = red ? 1 : 1 - Math.exp(-p.dtc * (moving ? (p.tr.intro ? 1.8 : 3.2) : 1.9));
-  cam.t.lerp(goal.t, kk); cam.d += (goal.d - cam.d) * kk; cam.el += (goal.el - cam.el) * kk;
-  let da = goal.az - cam.az; da = Math.atan2(Math.sin(da), Math.cos(da)); cam.az += da * kk;
+  const sm = red ? 0 : s.final ? 1.4 : moving ? (p.tr.intro ? 1.1 : .55) : .95, V = cam.v || (cam.v = { x: 0, y: 0, z: 0, d: 0, el: 0, az: 0 }), dc = p.dtc;
+  ["x", "y", "z"].forEach(a => damp(cam.t, a, V, goal.t[a], sm, dc));
+  damp(cam, "d", V, goal.d, sm, dc); damp(cam, "el", V, goal.el, sm, dc);
+  damp(cam, "az", V, cam.az + Math.atan2(Math.sin(goal.az - cam.az), Math.cos(goal.az - cam.az)), sm, dc);   // par le plus court
   const ce = Math.cos(cam.el), camY = Math.max(cam.t.y + cam.d * Math.sin(cam.el), sc.H(cam.t.x + cam.d * ce * Math.sin(cam.az), cam.t.z + cam.d * ce * Math.cos(cam.az)) + 2);
   sc.camera.position.set(cam.t.x + cam.d * ce * Math.sin(cam.az), camY, cam.t.z + cam.d * ce * Math.cos(cam.az)); sc.camera.lookAt(cam.t);
   sc.scene.fog.near = cam.d * .9; sc.scene.fog.far = cam.d * 3.2 + 60;
@@ -669,13 +700,15 @@ function frame(p, now, dt, moving, k) {
 }
 // noms des arrêts, au-dessus des colonnes (HTML, projeté)
 function labels(p, moving) {
-  const sc = p.scene, box = p.el.querySelector(".rc-labs"), v = new sc.T.Vector3(), W = p.view.W, H = p.view.H, top = p.view.y + 22, seen = new Set();
+  const sc = p.scene, box = p.labBox || (p.labBox = p.el.querySelector(".rc-labs")), v = p.labV || (p.labV = new sc.T.Vector3()), W = p.view.W, H = p.view.H, top = p.view.y + 22, seen = new Set();
+  const set = (lab, k, val) => { if (lab["_" + k] !== val) { lab["_" + k] = val; if (k === "h") lab.hidden = val; else if (k === "c") lab.className = val; else lab.style.transform = val; } };
   if (!box.childElementCount) box.innerHTML = sc.stops.map(o => o.final ? "<span hidden></span>" : `<span>${esc(o.name)}</span>`).join("");
   for (let i = sc.stops.length - 1; i >= 0; i--) { const o = sc.stops[i], lab = box.children[i];   // « Rennes » deux fois (départ, retour) : un seul nom
-    if (o.final || !o.grp.visible || seen.has(o.name)) { lab.hidden = true; continue; } seen.add(o.name);
+    if (o.final || !o.grp.visible || seen.has(o.name)) { set(lab, "h", true); continue; } seen.add(o.name);
     v.set(o.grp.position.x, o.grp.position.y + o.cap.position.y + 1.4, o.grp.position.z).project(sc.camera);
-    const x = (v.x + 1) / 2 * W, y = Math.max(top, (1 - v.y) / 2 * H); lab.hidden = v.z > 1 || x < -60 || x > W + 60 || y > H;
-    lab.className = i === p.i && !moving ? "cur" : ""; lab.style.transform = `translate(${x}px,${y}px) translate(${o.s.id === "records" && p.SL[p.i].final ? "-100%" : "-50%"},-100%)`; }
+    const x = (v.x + 1) / 2 * W, y = Math.max(top, (1 - v.y) / 2 * H), off = v.z > 1 || x < -60 || x > W + 60 || y > H; set(lab, "h", off); if (off) continue;
+    set(lab, "c", i === p.i && !moving ? "cur" : "");
+    set(lab, "t", `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(${o.s.id === "records" && p.SL[p.i].final ? "-100%" : "-50%"},-100%)`); }
 }
 
 // ------------------------------------------------------------------ Repli 2D (sans WebGL) : la boucle sur la carte du logo
@@ -752,5 +785,5 @@ if (typeof document !== "undefined" && document.addEventListener) {
   document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("[data-recap]"); if (a) { e.preventDefault(); open(); } });
 }
 
-window.Recap = { open, close, entryHtml, get state() { return P; }, _: { deM, RCP, REF, ROUTE, STOPS, CAMS, monthOf, mKey, range, shouldAuto, agg, durOf, monthsBefore, rankOf, valueBefore, bedMin, wakeMin, longestStreak, nightsOf, sleepAgg, gather, verdict, slides, toIcon, inPoly, snapIn, parsePath, contours, hmTxt, clockTxt, paceTxt, BREST_RENNES } };
+window.Recap = { open, close, entryHtml, get state() { return P; }, cardHtml: (p, i) => cardHtml(p, i), _: { deM, RCP, REF, ROUTE, STOPS, CAMS, monthOf, mKey, range, shouldAuto, agg, durOf, monthsBefore, rankOf, valueBefore, bedMin, wakeMin, longestStreak, nightsOf, sleepAgg, gather, verdict, slides, toIcon, inPoly, snapIn, parsePath, contours, hmTxt, clockTxt, paceTxt, BREST_RENNES } };
 })();

@@ -83,6 +83,8 @@ assert.match(R.verdict, /^Novembre : /);
 const SL = X.slides(R);
 same(SL.map(s => s.id), ["intro", "velo", "course", "regul", "effort", "forme", "records", "sommeil", "maison", "final"]);
 for (const s of SL) { assert.ok(s.ans && s.ans.length > 20 && /[.!]$/.test(s.ans.trim()), `${s.id} : phrase-réponse`); assert.ok(!/\b(CTL|ATL|TSB|TSS)\b/.test(s.ans + s.html), `${s.id} : pas de sigle`); assert.ok(!/NaN|undefined|null/.test(s.ans + s.html), `${s.id} : pas de valeur manquante`); }
+for (const s of SL) assert.ok(s.read >= 10000 && s.read <= 13500, `${s.id} : 10 à 13,5 s à l'arrêt (${s.read})`);
+assert.ok(SL.some(s => s.read > 10000), "plus de texte, plus de temps");
 // un mois sans course : l'arrêt de Josselin saute, le fil passe
 const noRun = acts.filter(a => !win.Charge.RUN_TYPES.has(a.t)), R2 = X.gather(noRun, rec, 2026, 10, traces);
 assert.equal(R2.run, undefined); assert.ok(!X.slides(R2).some(s => s.id === "course"), "pas de course : pas d'arrêt course");
