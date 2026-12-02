@@ -495,7 +495,7 @@ function blkProgress(D) {
   return `<section class="card hud span12 syblk" id="syProg"><h2>Est-ce que je progresse ?</h2><p class="syans">${P.text}</p>
     <div class="synum"><span class="crbig syctl">${nf(P.cur)}</span><div class="synumt"><span class="sylab">niveau d'entraînement ${q("niveau")}</span>${ref}${pk}</div></div>${helpP("niveau")}
     <div id="syMini"></div><div class="legend bm-leg syrib">${FRAIS.segs.slice().reverse().map(([, c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("")}<span>ruban : fraîcheur jour par jour</span></div>
-    <div class="meth"><span>charge 42 j / 7 j · fenêtre de ${FIT_DAYS} j, comme le Plan</span><span>6 derniers mois</span></div>${D.pal ? `<p class="syobl">${D.pal} <a href="#plan" data-go="plan" role="button">Voir dans le Plan</a></p>` : ""}</section>`;
+    <div class="meth"><span>charge 42 j / 7 j · fenêtre de ${FIT_DAYS} j, comme le Plan</span><span>6 derniers mois</span></div>${D.pal ? `<p class="syobl">${D.pal} <a href="#plan" data-go="plan" role="button">Voir dans le Plan</a></p>` : ""}${window.Recap ? window.Recap.entryHtml() : ""}</section>`;
 }
 function blkToday(D) {
   const A = D.adv, f = D.fit[D.fit.length - 1], rec = D.rec;
