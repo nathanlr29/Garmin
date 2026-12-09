@@ -685,7 +685,8 @@ function effective(mon, c, ctx) {
     // course choisie à la main (n'importe quel jour, même avec muscu et vélo) : jamais bloquée par les règles de placement ; 0 = retirée
     if (o.run === 0) run = null;
     else if (o.run && RUN_OWN(o.run)) { run = { ...(run || { slot: bike ? "add" : "alt" }), t: o.run.t, dur: o.run.dur, st: "plan", own: true, ...(run ? {} : { added: true }) }; delete run.cool; delete run.k;
-      if (Number.isInteger(o.run.k) && LAD(o.run.t) && o.run.k >= 0 && o.run.k < LAD(o.run.t).length) run.k = o.run.k; }
+      if (Number.isInteger(o.run.k) && LAD(o.run.t) && o.run.k >= 0 && o.run.k < LAD(o.run.t).length) run.k = o.run.k;
+      if (o.run.flat && o.run.t === "rvo2") run.flat = 1; else delete run.flat; }
     return { day: d, date: addDays(mon, d), bike, muscu: it.muscu ? { s: it.muscu, st: "plan", ...(it.mown ? { own: true } : {}) } : null, ...(it.mnone ? { mnone: true } : {}), ...(bikeOff ? { bikeOff: true } : {}), extra: [], ...(run ? { run } : {}) }; });
   const out = { mon, ph, items, changes: [], K: base.K, tired: base.tired, isCur, td: isCur ? (now.getDay() + 6) % 7 : mon < cur ? 7 : -1, ...(base.run && !ctx.noRuns ? { runInfo: base.run } : {}) };
   if (out.td < 0) return out;  // semaine à venir : simple aperçu
@@ -1243,7 +1244,7 @@ function withWorkouts(W) {
   const thr = W.items.some(it => it.run) ? Charge.params().runPace : null, RK = thr ? runKeyCtx() : {};
   W.items.forEach(it => { if (it.bike) { it.bike.w = build(it.bike.t, it.bike.dur, { ...W.ph, date: it.date, k: it.bike.k });
       if (it.bike.rest) it.bike.w = { ...it.bike.w, title: "Repos (ou 45 min très faciles)", goal: "Lendemain de grosse journée : repos. Si tu as vraiment envie de rouler, 45 min très faciles, sans forcer, puis récupère (sommeil, glucides, protéines)." }; }
-    if (it.run) it.run.w = buildRun(it.run.t, it.run.dur, thr, { ...RK, k: LAD(it.run.t) ? (Number.isInteger(it.run.k) && it.run.k < LAD(it.run.t).length ? it.run.k : palFor(it.run.t, it.date)) : null }); });
+    if (it.run) it.run.w = buildRun(it.run.t, it.run.dur, thr, { ...RK, ...(it.run.flat ? { flat: 1 } : {}), k: LAD(it.run.t) ? (Number.isInteger(it.run.k) && it.run.k < LAD(it.run.t).length ? it.run.k : palFor(it.run.t, it.date)) : null }); });
   return W;
 }
 // Proposition de séances fondatrices (page de conception, privée) : lien seulement, rien n'est appliqué au plan
