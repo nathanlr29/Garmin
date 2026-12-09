@@ -151,6 +151,13 @@ function build(type, durMin, o = {}) {
     cd();
     title = `Seuil #${k + 1} · ${s.n} × ${fmtD(s.on)}`;
     goal = `Seuil à la norvégienne : des répétitions de ${fmtD(s.on)} à ${fmtPace(subT(P))} /km, un cran sous ton seuil (${fmtPace(P.T)} /km), avec 1 min de trot. Courir un peu moins vite permet d'en faire plus sans passer dans le rouge : jusqu'à 15 % de tes km de la semaine. On progresse en ajoutant des répétitions de 4 min jusqu'à 9, puis en les allongeant (6, 8, 10 min), jamais en accélérant. Régulier du premier au dernier bloc${hrTxt} ; tu dois finir en te disant que tu en avais encore un.`;
+  } else if (type === "rvo2" && s.hill && o.flat) {
+    // variante à plat (piste) des répétitions longues, prévue par la séance en côte : allure I, 3 min de trot (demande de Nathan du 09/12/2026)
+    fill(work()); wu("footing facile sur du plat, finis par 3 lignes droites de 15 s");
+    reps(s.n, s.on, offOf(s), P.I, TOL.I, `${s.n} × ${fmtD(s.on)} à plat`, `récup ${fmtD(offOf(s))} en trottinant`, RPE.vo2, `VO2max ${fmtPace(P.I)}`, "Trot");
+    cd();
+    title = `VO2max #${k + 1} · ${s.n} × ${fmtD(s.on)} piste`;
+    goal = `Répétitions longues de Helgerud à plat (piste) : ${s.n} × ${fmtD(s.on)} à ${fmtPace(P.I)} /km (allure I de Daniels, ≈ ${Math.round(P.I * .4)} s au tour de 400 m), 3 min de trot. Le cardio sert de garde-fou${o.hr ? ` : au-dessus de ton seuil (${o.hr} bpm) en fin de bloc, vers 175-185, jamais au maximum avant la dernière minute` : ""} ; s'il s'emballe avant, ralentis. Couloir 3 ou 4 et change de sens à chaque répétition pour ménager le tibia.`;
   } else if (type === "rvo2" && s.hill) {
     fill(work()); wu("footing facile jusqu'à une côte régulière de 3 à 5 min (4 à 6 %), finis par 3 accélérations de 15 s", true);
     reps(s.n, s.on, offOf(s), null, 0, `${s.n} × ${fmtD(s.on)} en côte`, "récup : redescente en trottinant très doucement, Lap en bas", RPE.vo2, "Côte VO2max", "Descente, Lap", { lap: true });
