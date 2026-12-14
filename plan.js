@@ -1183,6 +1183,15 @@ function runDetail(W, it) {
   }
   return `<div class="wdet" data-d="${it.day}" data-r="1">${h}</div>`;
 }
+// jour à venir : un seul menu « + ajouter » (vélo, course, muscu du matin) au lieu de trois boutons par jour
+function addMenu(W, it, mode, b, rn) {
+  if (!W || !editable(W, it)) return "";
+  const o = [];
+  if (mode !== "run" && !b && !it.bikeOff) o.push(`<option value="bike">Séance vélo</option>`);
+  if (mode !== "bike" && !rn) o.push(`<option value="run">Course</option>`);
+  if (mode !== "run" && !it.muscu && !it.muscuExtra && !it.mnone) o.push(`<optgroup label="Muscu le matin">${MORDER.map(s => `<option value="m:${s}">${MUSCU[s].l}</option>`).join("")}</optgroup>`);
+  return o.length ? `<label class="wadd wplus" title="Ajouter une séance ce jour-là : le reste de la semaine ne bouge pas (la muscu, elle, se recale autour)"><select data-add="${ymd(it.date)}" aria-label="Ajouter une séance ce jour-là"><option value="" selected>+ ajouter</option>${o.join("")}</select></label>` : "";
+}
 // matin à venir sans muscu : menu pour en mettre une (la semaine se recalcule autour)
 function muscuAdd(W, it) {
   if (!W || !editable(W, it) || it.muscuExtra) return "";
@@ -1275,8 +1284,8 @@ function weekRow(W, it, prof, mode = "all") {
   const runH = rn ? `<button class="wsess" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}" aria-expanded="${openR}"><span class="badge">${TYPES[rn.t].l}</span><span class="wt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${fmtMin(rn.dur)} · ${rn.sug ? "quand tu veux dans la journée" : rn.slot === "add" ? "midi" : "soir"}${rn.cool ? " · très facile" : ""} · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
   const back = mode !== "bike" && it.runOff && editable(W, it) ? `<button class="wadd" data-ovrback="${ymd(it.date)}" title="Le Plan peut de nouveau y proposer une course">Rendre ce jour au plan</button>` : "";
   return `<div class="wrow${now ? " now" : ""}${past ? " past" : ""}"><div class="wday"><b>${DAYN[it.day].slice(0, 3)}</b><span>${it.date.getDate()} ${it.date.toLocaleDateString("fr-FR", { month: "short" })}</span></div>
-    ${mode === "run" ? "" : `<div class="wmus">${it.muscu ? muscuChip(it, W) : it.muscuExtra ? `<span class="mchip done"><b>✓ Muscu</b><small>en plus</small></span>` : muscuAdd(W, it)}</div>`}
-    <div class="wbike">${bikeH}${runH}${extra}${!b && !rn && !extra ? `<span class="wrest">${mode === "run" ? "Pas de course" : `Repos vélo${it.bikeOff ? " (séance supprimée)" : ""}`}</span>` : ""}${mode === "run" || !editable(W, it) ? "" : it.bikeOff ? `<button class="wadd" data-ovbback="${ymd(it.date)}">Remettre la séance vélo</button>` : !b ? `<button class="wadd" data-addbike="${ymd(it.date)}" title="Ajouter une séance vélo ce jour-là">+ vélo</button>` : ""}${mode !== "bike" && !rn && editable(W, it) ? addRunBtn(it) : ""}${back}</div></div>${open && b ? detailHtml(W, it, prof) : ""}${openR && rn ? runDetail(W, it) : ""}`;
+    ${mode === "run" ? "" : `<div class="wmus">${it.muscu ? muscuChip(it, W) : it.muscuExtra ? `<span class="mchip done"><b>✓ Muscu</b><small>en plus</small></span>` : it.mnone ? muscuAdd(W, it) : ""}</div>`}
+    <div class="wbike">${bikeH}${runH}${extra}${!b && !rn && !extra ? `<span class="wrest">${mode === "run" ? "Pas de course" : `Repos vélo${it.bikeOff ? " (séance supprimée)" : ""}`}</span>` : ""}${mode !== "run" && it.bikeOff && editable(W, it) ? `<button class="wadd" data-ovbback="${ymd(it.date)}">Remettre la séance vélo</button>` : ""}${addMenu(W, it, mode, b, rn)}${back}</div></div>${open && b ? detailHtml(W, it, prof) : ""}${openR && rn ? runDetail(W, it) : ""}`;
 }
 // semaine en cours : les jours déjà passés tiennent en une ligne (« Lun → jeu : 4 séances faites »), dépliable ;
 // dépliés d'office si l'un d'eux a son détail ouvert
@@ -1312,7 +1321,7 @@ function renderWeek(W, prof, mode = "all") {
     <p class="tdmsg">${ans}</p>${notes}
     ${weekStrip(W, "run")}
     <div class="wk wkrun">${pastFold(W, prof, "run")}</div>
-    <p class="note">Les sorties sont proposées d'après ton vélo et ta forme du matin, et recalées chaque jour sur ce que tu as fait : une course faite n'importe quel jour compte. « Pas ce jour-là » dans le détail d'une sortie la décale ; « + course » en fixe une toi-même.</p></section>`;
+    <p class="note">Les sorties sont proposées d'après ton vélo et ta forme du matin, et recalées chaque jour sur ce que tu as fait : une course faite n'importe quel jour compte. « Pas ce jour-là » dans le détail d'une sortie la décale ; « + ajouter › Course » en fixe une toi-même.</p></section>`;
   }
   const mw = W.items.filter(it => it.bike && it.bike.place === "mw" && it.bike.st === "plan" && (W.td < 0 || it.day >= W.td));
   return `<section class="card span12 wkc" id="pWeek"><h2>${mode === "bike" ? "Ta semaine vélo" : "La semaine"} <small>${cyc} · ≈ ${plannedT} de charge prévus${W.isCur ? ` · ${doneT} faits` : ""}</small>${sel}</h2>
@@ -1576,10 +1585,11 @@ function bind(c, prof) {
   box.querySelectorAll("[data-bilan]").forEach(b => b.onclick = () => window.Bilan ? Bilan.open(+b.dataset.bilan) : window.open(`https://connect.garmin.com/modern/activity/${b.dataset.bilan}`, "_blank", "noopener"));
   box.querySelectorAll("[data-mlbl]").forEach(s => s.onchange = () => { const m = store2.get("muscuLbl") || {}; m[s.dataset.mlbl] = s.value; store2.set("muscuLbl", m); render(); });
   // muscu prévue changée à la main : gardée pour ce jour (une seule fois par séance dans la semaine), la semaine se recalcule
-  box.querySelectorAll("[data-mov]").forEach(s => s.onchange = () => { const dt = parseYmd(s.dataset.mov), k = "planOv:" + ymd(mondayOf(dt)), d = dayIndex(dt, mondayOf(dt)), ov = store2.get(k) || {};
-    Object.keys(ov).forEach(x => { if (+x !== d && ov[x] && MUSCU[s.value] && ov[x].m === s.value) { delete ov[x].m; if (!Object.keys(ov[x]).length) delete ov[x]; } });
-    const v = s.value === "plan" ? "" : s.value; ov[d] = { ...(ov[d] || {}) }; if (v) ov[d].m = v; else delete ov[d].m; if (!Object.keys(ov[d]).length) delete ov[d];
-    store2.set(k, ov); toast(MUSCU[v] ? `${MUSCU[v].l} ${dl(d)} : semaine recalculée.` : v === "none" ? `Pas de muscu ${dl(d)} : semaine recalculée.` : "Muscu rendue au plan : semaine recalculée."); render(); });
+  const setMuscu = (date, val) => { const dt = parseYmd(date), k = "planOv:" + ymd(mondayOf(dt)), d = dayIndex(dt, mondayOf(dt)), ov = store2.get(k) || {};
+    Object.keys(ov).forEach(x => { if (+x !== d && ov[x] && MUSCU[val] && ov[x].m === val) { delete ov[x].m; if (!Object.keys(ov[x]).length) delete ov[x]; } });
+    const v = val === "plan" ? "" : val; ov[d] = { ...(ov[d] || {}) }; if (v) ov[d].m = v; else delete ov[d].m; if (!Object.keys(ov[d]).length) delete ov[d];
+    store2.set(k, ov); toast(MUSCU[v] ? `${MUSCU[v].l} ${dl(d)} : semaine recalculée.` : v === "none" ? `Pas de muscu ${dl(d)} : semaine recalculée.` : "Muscu rendue au plan : semaine recalculée."); render(); };
+  box.querySelectorAll("[data-mov]").forEach(s => s.onchange = () => setMuscu(s.dataset.mov, s.value));
   box.querySelectorAll("[data-pal]").forEach(b => b.onclick = () => { const [d, t, k, ok] = b.dataset.pal.split(":"); setPal(d, t, +k, ok === "x" ? null : ok === "1"); render(); });
   box.querySelectorAll("[data-setftp]").forEach(b => b.onclick = () => { store2.set("planFtp", +b.dataset.setftp); render(); });
   box.querySelectorAll("[data-dl]").forEach(b => b.onclick = () => { const it = PS.W.items[+b.dataset.dl]; download(fileName(it.bike, it.date), zwo(it.bike, it.date, prof)); });
@@ -1592,9 +1602,10 @@ function bind(c, prof) {
     if (PS.W.items[d].bike && PS.W.items[d].bike.added) { const o = { ...(ov[d] || {}) }; ["bike", "t", "dur", "place", "k"].forEach(x => delete o[x]); if (Object.keys(o).length) ov[d] = o; else delete ov[d]; }
     else ov[d] = { ...(ov[d] || {}), bike: 0 };
     store2.set(k, ov); delete PS.open[ymd(PS.W.items[d].date)]; toast(`Séance vélo de ${DAYN[d].toLowerCase()} supprimée.`); render(); });
-  box.querySelectorAll("[data-addbike]").forEach(b => b.onclick = () => { const date = b.dataset.addbike, dt = parseYmd(date), mon = mondayOf(dt), k = "planOv:" + ymd(mon), d = dayIndex(dt, mon), ov = store2.get(k) || {};
+  const addBike = date => { const dt = parseYmd(date), mon = mondayOf(dt), k = "planOv:" + ymd(mon), d = dayIndex(dt, mon), ov = store2.get(k) || {};
     const o = { ...(ov[d] || {}) }; ["t", "dur", "place", "k"].forEach(x => delete o[x]); o.bike = {}; ov[d] = o; store2.set(k, ov);
-    if (+mon !== +PS.mon) { PS.mon = mon; PS.open = {}; } PS.open[date] = true; render(); });
+    if (+mon !== +PS.mon) { PS.mon = mon; PS.open = {}; } PS.open[date] = true; render(); };
+  box.querySelectorAll("[data-addbike]").forEach(b => b.onclick = () => addBike(b.dataset.addbike));
   box.querySelectorAll("[data-ovbback]").forEach(b => b.onclick = () => { const dt = parseYmd(b.dataset.ovbback), k = "planOv:" + ymd(mondayOf(dt)), d = dayIndex(dt, mondayOf(dt)), ov = store2.get(k) || {};
     if (ov[d]) { delete ov[d].bike; if (!Object.keys(ov[d]).length) delete ov[d]; } store2.set(k, ov); render(); });
   box.querySelectorAll("[data-kskip]").forEach(b => b.onclick = () => { const [m, on] = b.dataset.kskip.split(":"); setKeySkip(m, on === "1");
@@ -1605,8 +1616,11 @@ function bind(c, prof) {
   // course à la main : ajoutée, changée, retirée (planOv:<lundi>[jour].run), effet immédiat, y compris cette semaine
   const ovRun = (date, f) => { const dt = parseYmd(date), k = "planOv:" + ymd(mondayOf(dt)), d = dayIndex(dt, mondayOf(dt)), ov = store2.get(k) || {};
     const o = ov[d] = { ...(ov[d] || {}) }; f(o); if (!Object.keys(o).length) delete ov[d]; store2.set(k, ov); };
-  box.querySelectorAll("[data-addrun]").forEach(b => b.onclick = () => { const date = b.dataset.addrun; ovRun(date, o => { o.run = { t: "rfoot", dur: 40 }; });
-    const mon = mondayOf(parseYmd(date)); if (+mon !== +PS.mon) { PS.mon = mon; PS.open = {}; } PS.open[date + ":r"] = true; render(); });
+  const addRun = date => { ovRun(date, o => { o.run = { t: "rfoot", dur: 40 }; });
+    const mon = mondayOf(parseYmd(date)); if (+mon !== +PS.mon) { PS.mon = mon; PS.open = {}; } PS.open[date + ":r"] = true; render(); };
+  box.querySelectorAll("[data-addrun]").forEach(b => b.onclick = () => addRun(b.dataset.addrun));
+  box.querySelectorAll("[data-add]").forEach(s => s.onchange = () => { const date = s.dataset.add, v = s.value;
+    if (v === "bike") addBike(date); else if (v === "run") addRun(date); else if (v.startsWith("m:")) setMuscu(date, v.slice(2)); });
   box.querySelectorAll("[data-ovr]").forEach(s => s.onchange = () => { const date = s.closest(".dmod").dataset.date, it = PS.W.items[dayIndex(parseYmd(date), PS.W.mon)], f = s.dataset.ovr;
     ovRun(date, o => { o.run = { t: it.run.t, dur: it.run.dur, ...(Number.isInteger(it.run.k) && f !== "t" ? { k: it.run.k } : {}), [f]: f === "t" ? s.value : +s.value }; }); render(); });
   // séances clés course : fichier .fit (copie par câble sur la montre), d'un jour du Plan ou du palier en cours d'une échelle

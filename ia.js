@@ -449,7 +449,7 @@ function drawChat(busy, err) {
 let page0 = "";  // page ouverte au moment d'ouvrir la conversation
 async function send(q) {
   const C = chatState(); C.m.push({ r: "u", t: q }); C.m = C.m.slice(-MAX_TURNS); lsSet(K_CHAT, C); drawChat(true);
-  if (!avail()) { drawChat(false, "L'entraîneur passe par la synchronisation : configure-la sur cet appareil (carte Chaîne, réglages)."); return; }
+  if (!avail()) { drawChat(false, "L'entraîneur passe par la synchronisation : configure-la sur cet appareil (bouton Réglages, en haut à droite)."); return; }
   await ready();
   try { const j = await Sync.ai({ kind: "chat", ctx: full({ kind: "chat", about: "conversation avec Nathan ; sa question est dans son message.", page: page0 }), msgs: C.m.slice(-10) });
     C.m.push({ r: "m", t: j.text + left(j) }); lsSet(K_CHAT, C); drawChat(false, stale(j)); }
@@ -465,7 +465,7 @@ function addButton() {
   const bar = document.querySelector(".appbar-in"); if (!bar || document.getElementById("iaBtn") || !avail()) return;
   const b = document.createElement("button"); b.id = "iaBtn"; b.className = "iabtn"; b.type = "button"; b.setAttribute("aria-label", "Parler à ton entraîneur (IA)");
   b.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Entraîneur</span>`;
-  b.onclick = () => chat(); bar.appendChild(b);
+  b.onclick = () => chat(); bar.insertBefore(b, document.getElementById("setBtn"));
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", addButton); else addButton();
 const relOf = (d, now = new Date()) => rel(typeof d === "string" ? fromYmd(d) : d, now);   // « aujourd'hui (ven. 13/11) » pour les sujets des encarts

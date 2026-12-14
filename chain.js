@@ -1,5 +1,5 @@
 "use strict";
-// Carte « Chaîne » (onglet Vélo) : km dehors depuis le dernier graissage (Squirt) et sorties sous la pluie.
+// Carte « Chaîne » (onglet Sortie : on la voit en préparant la sortie) : km dehors depuis le dernier graissage (Squirt) et sorties sous la pluie.
 (() => {
 const K_LUBE = "chainLube", K_KM = "chainKm", K_KM_AT = "chainKmAt";
 const MIN_RIDE = 1800;  // moins de 30 min = trajet avec le vélo du taff, pas le vélo de route
@@ -73,10 +73,7 @@ async function render() {
   const form = `<div class="chform"><label>Graissée le <input type="datetime-local" id="chDate" value="${isoLocal(last || new Date())}" max="${isoLocal(new Date())}"></label>
       <button class="btn" id="chSave">Enregistrer</button><button class="btn primary" id="chNow">Je viens de la graisser</button></div>`;
   if (!last) {
-    const open = box.querySelector("details.chmore")?.open;
-    box.innerHTML = `<h2>Chaîne <small>Squirt</small><span class="chright">${SY ? SY.dot() : ""}</span></h2><p class="chmsg">Indique quand tu as graissé ta chaîne : je compte ensuite les km dehors et je te préviens après une sortie sous la pluie.</p>${form}
-      ${SY ? `<details class="chmore"><summary>Synchronisation entre appareils</summary>${SY.settingsHtml()}</details>` : ""}`;
-    if (open) box.querySelector("details.chmore").open = true;
+    box.innerHTML = `<h2>Chaîne <small>Squirt</small><span class="chright">${SY ? SY.dot() : ""}</span></h2><p class="chmsg">Indique quand tu as graissé ta chaîne : je compte ensuite les km dehors et je te préviens après une sortie sous la pluie.</p>${form}`;
     bind(box); return;
   }
   const rides = outdoorRides(last), km = rides.reduce((s, a) => s + a.km, 0);
@@ -98,7 +95,7 @@ async function render() {
         <div class="chopts"><label>Rappel tous les <select id="chKm">${[150, 200, 250, 300, 400].map(v => `<option ${v === lim ? "selected" : ""}>${v}</option>`).join("")}</select> km</label><span class="chnote">trajets de moins de 30 min ignorés (vélo du taff)</span></div>
         ${rides.length ? `<div class="chlist">${rides.slice(-6).reverse().map(a => { const w = wet.find(x => x.a === a); return `<div>${fmtD(a.dt)} · ${nf(a.km)} km${w ? ` · <b style="color:var(--bad)">pluie ${String(w.mm).replace(".", ",")} mm</b>` : ""}</div>`; }).join("")}</div>` : ""}
         ${hist.length > 1 ? `<div class="chhist">Graissages précédents : ${hist.slice(1, 5).map(h => fmtD(new Date(h))).join(", ")}</div>` : ""}
-        ${SY ? SY.settingsHtml() : ""}
+        <p class="chnote">Synchronisation entre appareils : bouton Réglages, en haut à droite.</p>
       </details>`;
     if (open) box.querySelector("details.chmore").open = true;
     bind(box);
@@ -114,7 +111,6 @@ function bind(box) {
   box.querySelector("#chNow").onclick = () => save(new Date());
   box.querySelector("#chSave").onclick = () => { const v = box.querySelector("#chDate").value; if (v) save(parseLocal(v + ":00")); };
   const k = box.querySelector("#chKm"); if (k) k.onchange = () => { const ts = Date.now(); ls.set(K_KM, +k.value); ls.set(K_KM_AT, ts); render(); SY?.push("chain", [{ id: "km", ts, v: +k.value }]); };
-  SY?.bindSettings(box, render);
 }
 const css = document.createElement("style");
 css.textContent = `#chain h2{display:flex;align-items:center;gap:8px}

@@ -242,6 +242,11 @@ ad = Y.advice({ tsb: -30, reco: 70, hrvLow: false, planned: hardPl }); assert.eq
 ad = Y.advice({ tsb: 10, reco: 44, hrvLow: false, planned: hardPl }); assert.equal(ad.tone, "bad", "récup < 45 (seuil du Plan)"); assert.match(ad.text, /^Récup basse : /);
 ad = Y.advice({ tsb: 10, reco: 45, hrvLow: false, planned: hardPl }); assert.equal(ad.tone, "mid", "récup 45 : pas basse, mais moyenne"); assert.match(ad.text, /^Récup moyenne : /);
 ad = Y.advice({ tsb: 10, reco: 65, hrvLow: false, planned: hardPl }); assert.equal(ad.tone, "good", "65 et plus : bien récupéré (libellé « Plutôt en forme »)");
+// moniteur santé de Récup : 2 signaux et plus = allège (comme l'onglet Récup), 1 signal = jour moyen ; liste « a, b et c »
+ad = Y.advice({ tsb: 10, reco: 70, hrvLow: false, health: 2, planned: hardPl }); assert.equal(ad.tone, "bad"); assert.match(ad.text, /^2 signaux de santé hors de ta normale : ta séance « Seuil » .* à alléger ou à décaler\.$/);
+ad = Y.advice({ tsb: 10, reco: 70, hrvLow: false, health: 1, planned: null }); assert.equal(ad.tone, "mid"); assert.match(ad.text, /^Un signal de santé hors de ta normale : /);
+ad = Y.advice({ tsb: -15, reco: 50, hrvLow: false, health: 2, planned: { label: "Côtes #1", dur: null, hard: true, when: "aujourd'hui" } });
+assert.equal(ad.text, "Fatigue récente élevée, récup moyenne et 2 signaux de santé hors de ta normale : ta séance « Côtes #1 » prévue aujourd'hui est à alléger ou à décaler.");
 for (const tsb of [-60, -25.01, -25, -10, 5, 5.01, 40]) assert.equal(Y.advice({ tsb, reco: 70, hrvLow: false, planned: null }).label, planLabel({ tsb }), `étiquette de fraîcheur à ${tsb} = celle du Plan`);
 // séance du jour faite : la phrase passe à la récup (demande de Nathan, 27/10/2026)
 const plain = o => JSON.parse(JSON.stringify(o)), TY = { thr: { hard: 1 }, end: {}, rfoot: {} }, thrPl = { t: "thr", dur: 60, label: "Seuil", w: { title: "Seuil #2 · 3 × 10'" } };
