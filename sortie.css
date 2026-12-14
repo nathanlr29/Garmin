@@ -158,7 +158,18 @@
 #sortie .ptx small,#sortie .pst small{font-size:12px;color:var(--muted)}
 #sortie .pst{text-align:right}#sortie .pst b{font-size:13.5px;white-space:nowrap}#sortie .pst small{white-space:nowrap}
 #sortie .sorecent .btn2{min-height:44px}
-@media (max-width:620px){#sortie .sohead .btn{min-height:40px;padding:8px 12px}}
+@media (max-width:620px){#sortie .sohead .btn,#sortie .sobar .btn{min-height:40px;padding:8px 12px}}
+/* choix du parcours : une façon à la fois (écran vide), boutons groupés (parcours chargé) */
+#sortie .somode{margin:2px 0 16px;flex-wrap:wrap}
+#sortie .sogen0{margin-top:0;padding-top:0;border-top:0}
+#sortie .sopick + .sodrop{margin-top:16px}
+#sortie .somode ~ .soerr:empty{display:none}
+#sortie .somode ~ .sopick{margin-top:0;padding-top:0;border-top:0}
+#sortie .sobar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+#sortie .sobarl{font-size:13px;color:var(--muted);flex-basis:100%}
+#sortie .sobarl + .btn{margin-left:0}
+#sortie .sobar .btn[aria-pressed="true"]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+@media (min-width:900px){#sortie .sobarl{flex-basis:auto}#sortie .sobarl:not(:first-child){margin-left:14px}}
 /* Arrêts sur le parcours (arrets.js) */
 #sortie .stmk{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--c);font-size:13px;line-height:1;box-shadow:0 1px 3px rgba(0,0,0,.3);flex:0 0 auto}
 #sortie .stmk.big{width:30px;height:30px;font-size:16px;border-width:3px}
@@ -223,7 +234,7 @@
 #sortie .soconf.mid{color:var(--warn)}
 #sortie .soconf.low{color:var(--bad)}
 /* Départ → Arrivée : deux champs avec suggestions, bouton d'inversion entre les deux */
-#sortie .soab0{margin:2px 0 18px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+#sortie .soab0{margin:2px 0 0}
 #sortie .soab0 h3,#soAB h3{font-size:17px;font-weight:700;margin-bottom:4px}
 #sortie .ablist{display:flex;flex-direction:column;gap:8px;margin-top:8px;max-width:720px}
 #sortie .abrow{display:flex;align-items:flex-end;gap:6px}

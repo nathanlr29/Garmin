@@ -358,8 +358,10 @@ function shell() {
     <section class="card span12" id="chain"></section>
   </div>`;
 }
+// écran sans parcours : une façon de choisir à la fois, la dernière utilisée est gardée (soMode, appareil seulement)
+const MODES = [["loop", "Boucle face au vent"], ["ab", "D'un point à un autre"], ["redo", "Refaire une sortie ou GPX"]];
 function renderLoad() {
-  const r = SO.route, s = settings();
+  const r = SO.route, s = settings(), m0 = LS.get("soMode", "loop"), mode = MODES.some(([v]) => v === m0) ? m0 : "loop";
   $("soLoad").innerHTML = r ? `
     <div class="sohead"><div><div class="soname">${esc(r.name)}</div><div class="sosmall">${fmt(SO.P[SO.P.length - 1].d / 1000, 1)} km · ${fmt(gain(SO.P))} m D+${r.ev === "ign" ? " · altitude IGN" : ""}${r.src === "garmin" ? ` · ${cutNote()}` : ""}</div></div>
       <div class="soform">
@@ -368,8 +370,9 @@ function renderLoad() {
         <label><select id="soMin">${[0, 15, 30, 45].map(m => `<option value="${m}" ${m === s.min ? "selected" : ""}>${pad(m)}</option>`).join("")}</select></label>
         <label>Vitesse sur le plat <input type="number" id="soSpeed" min="12" max="45" step="0.5" value="${s.speed}"> km/h</label>
         <label>Poids <input type="number" id="soKg" min="35" max="150" step="0.1" value="${riderKg() || ""}" placeholder="75"> kg</label>
-        <button class="btn" id="soChange">Importer un GPX</button><button class="btn" id="soPickBtn">${SO.pickOpen ? "Masquer les sorties" : "Refaire une sortie Garmin"}</button><button class="btn" id="soABBtn">${SO.abOpen ? "Masquer la recherche" : "Départ → Arrivée"}</button><button class="btn" id="soLoop">${SO.genOpen ? "Masquer" : "Créer une boucle"}</button><button class="btn" id="soGpx">Exporter en GPX</button><button class="btn" id="soFit" title="Parcours FIT avec les points d'arrêt : alertes « À venir » sur le GPS Garmin">Exporter pour Garmin (.fit)</button>
       </div></div>
+    <div class="sobar"><span class="sobarl">Envoyer sur ton GPS</span><button class="btn primary" id="soFit" title="Parcours FIT avec les points d'arrêt : alertes « À venir » sur le GPS Garmin">Pour Garmin (.fit)</button><button class="btn" id="soGpx">En GPX</button>
+      <span class="sobarl">Autre parcours</span><button class="btn" id="soLoop" aria-pressed="${!!SO.genOpen}">Boucle face au vent</button><button class="btn" id="soABBtn" aria-pressed="${!!SO.abOpen}">D'un point à un autre</button><button class="btn" id="soPickBtn" aria-pressed="${!!SO.pickOpen}">Refaire une sortie</button><button class="btn" id="soChange">Importer un GPX</button></div>
     <p class="soerr" id="soErr"></p>
     ${altBar(r)}
     <div class="sogen" id="soAB" ${SO.abOpen ? "" : "hidden"}></div>
@@ -377,20 +380,21 @@ function renderLoad() {
     <div class="sogen" id="soGen" ${SO.genOpen ? "" : "hidden"}></div>
     <input type="file" id="soFile" hidden>` : `
     <h2>Choisis ton parcours</h2>
-    <div class="soab0" id="soAB"></div>
-    <label class="sodrop" id="soDrop"><input type="file" id="soFile"><b>Importer une trace GPX</b><span>Dans Garmin Connect : Entraînement et planification → Parcours → ouvre le parcours → ⋯ → Exporter au format GPX.</span></label>
-    <div class="sorecent"><button class="btn2" id="soPickBtn">${SO.pickOpen ? "Masquer les sorties" : "ou refaire une sortie Garmin"}</button></div>
-    <div class="sopick" id="soPick" ${SO.pickOpen ? "" : "hidden"}></div>
+    <div class="chips somode" role="group" aria-label="Façon de choisir le parcours">${MODES.map(([v, l]) => `<button class="chip" data-somode="${v}" aria-pressed="${v === mode}">${l}</button>`).join("")}</div>
     <p class="soerr" id="soErr"></p>
-    <div class="sogen" id="soGen"></div>`;
+    ${mode === "ab" ? `<div class="soab0" id="soAB"></div>` : ""}
+    ${mode === "redo" ? `<div class="sopick" id="soPick"></div>
+    <label class="sodrop" id="soDrop"><input type="file" id="soFile"><b>Ou importe une trace GPX</b><span>Dans Garmin Connect : Entraînement et planification → Parcours → ouvre le parcours → ⋯ → Exporter au format GPX.</span></label>` : `<input type="file" id="soFile" hidden>`}
+    ${mode === "loop" ? `<div class="sogen sogen0" id="soGen"></div>` : ""}`;
   const file = $("soFile");
   file.onchange = async () => { const f = file.files[0]; if (!f) return; try { setRoute(parseGPX(await f.text(), f.name)); } catch (e) { showErr(e.message); } };
   if ($("soChange")) $("soChange").onclick = () => file.click();
   if ($("soLoop")) $("soLoop").onclick = () => { SO.genOpen = !SO.genOpen; if (SO.genOpen) SO.pickOpen = SO.abOpen = false; renderLoad(); };
   if ($("soABBtn")) $("soABBtn").onclick = () => { SO.abOpen = !SO.abOpen; if (SO.abOpen) SO.pickOpen = SO.genOpen = false; renderLoad(); if (SO.abOpen) $("abA").focus(); };
-  $("soPickBtn").onclick = () => { SO.pickOpen = !SO.pickOpen; if (SO.pickOpen && SO.route) SO.genOpen = SO.abOpen = false; renderLoad(); if (SO.pickOpen) $("soPick").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+  if ($("soPickBtn")) $("soPickBtn").onclick = () => { SO.pickOpen = !SO.pickOpen; if (SO.pickOpen) SO.genOpen = SO.abOpen = false; renderLoad(); if (SO.pickOpen) $("soPick").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+  document.querySelectorAll("#soLoad [data-somode]").forEach(b => b.onclick = () => { LS.set("soMode", b.dataset.somode); renderLoad(); if (b.dataset.somode === "ab") $("abA")?.focus(); });
   if ($("soAB") && !$("soAB").hidden) renderAB();
-  if (SO.pickOpen) renderPick();
+  if ($("soPick") && !$("soPick").hidden) renderPick();
   if ($("soGpx")) $("soGpx").onclick = exportGPX;
   if ($("soFit")) $("soFit").onclick = exportFIT;
   bindAlt();
@@ -1661,7 +1665,7 @@ async function abGo(alt, mode = "go") {
   try {
     const a = await abResolve("a", "abA"), b = await abResolve("b", "abB");
     if (!a || !b) throw new Error("Indique un départ et une arrivée.");
-    if (dist([a.lat, a.lon], [b.lat, b.lon]) < 200) throw new Error("Départ et arrivée sont presque au même endroit : pour une boucle, utilise « Créer une boucle ».");
+    if (dist([a.lat, a.lon], [b.lat, b.lon]) < 200) throw new Error("Départ et arrivée sont presque au même endroit : pour une boucle, choisis « Boucle face au vent ».");
     const { via, rt } = abState(), wps = [[a.lat, a.lon], ...via, [b.lat, b.lon]];
     let prof = await brProfile(), r;
     try { r = await brRoute(wps, prof, alt); }

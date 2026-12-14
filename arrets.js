@@ -639,7 +639,7 @@ function gBind(box) {
     LS.set(K_GKEY, v); gOff = false; ST.gErr = ""; render(); gCheck(ST.seq); };
 }
 const HELP = `<details class="sthelp"><summary>Avoir les alertes sur ton Edge</summary><ol>
-  <li><b>Exporte</b> avec « Exporter pour Garmin (.fit) » en haut de la page : les arrêts cochés deviennent des points de parcours typés (eau, nourriture, toilettes…). Le GPX marche aussi, mais il perd souvent les types.</li>
+  <li><b>Exporte</b> avec « Pour Garmin (.fit) » en haut de la page (Envoyer sur ton GPS) : les arrêts cochés deviennent des points de parcours typés (eau, nourriture, toilettes…). Le GPX marche aussi, mais il perd souvent les types.</li>
   <li><b>Importe</b> dans Garmin Connect sur ordinateur : Entraînement et planification → Parcours → Importer → choisis le fichier → Enregistrer. Vérifie que les points apparaissent le long du tracé.</li>
   <li><b>Envoie</b> le parcours vers l'appareil (bouton « Envoyer vers l'appareil », puis synchronise l'Edge). Sur l'Edge : Navigation → Parcours → ce parcours → Rouler. L'écran « À venir » liste les arrêts avec la distance restante, et une alerte s'affiche à l'approche.</li>
 </ol><p class="note">Sans ordinateur : branche l'Edge en USB et copie le .fit dans le dossier Garmin/NewFiles.</p></details>`;
