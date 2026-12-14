@@ -262,12 +262,15 @@ function progress(ser) {
 const doneList = L => cap(L.map(x => `${x.plan ? "séance" : "sortie"} « ${x.label} »${x.min ? ` (${x.min} min)` : ""}`).join(" et ")) + ` faite${L.length > 1 ? "s" : ""} ✓`;
 function advice(o) {
   const lab = formLabel(o.tsb), tired = lab === "chargé" || lab === "très chargé", reco = o.reco, recoLow = reco != null && reco < READY_LOW;
-  const pl = o.planned, sess = pl ? `ta séance « ${pl.label} »${pl.dur ? ` de ${pl.dur} min` : ""} prévue ce soir` : null, hard = !!(pl && pl.hard);
+  const pl = o.planned, sess = pl ? `ta séance « ${pl.label} »${pl.dur ? ` de ${pl.dur} min` : ""} prévue ${pl.when || "ce soir"}` : null, hard = !!(pl && pl.hard);
   const reasons = [];
   if (tired) reasons.push(lab === "très chargé" ? "fatigue récente très élevée" : "fatigue récente élevée");
   if (recoLow) reasons.push("récup basse"); else if (reco != null && reco < 65) reasons.push("récup moyenne");
   if (o.hrvLow) reasons.push("VFC basse");
-  const bad = recoLow || lab === "très chargé" || (tired && o.hrvLow), mid = !bad && reasons.length > 0, why = reasons.join(" et ");
+  const hb = o.health || 0;   // signaux hors de ta normale cette nuit (moniteur santé de Récup) : 2 et plus = allège, comme Récup le dit
+  if (hb >= 2) reasons.push(`${hb} signaux de santé hors de ta normale`); else if (hb === 1) reasons.push("un signal de santé hors de ta normale");
+  const bad = recoLow || lab === "très chargé" || (tired && o.hrvLow) || hb >= 2, mid = !bad && reasons.length > 0,
+    why = reasons.length > 1 ? reasons.slice(0, -1).join(", ") + " et " + reasons[reasons.length - 1] : reasons.join("");
   const done = (o.done || []).filter(Boolean);
   // grosse journée faite (Recup.tonight, 150 de charge et plus) : heure d'endormissement conseillée et baisse de VFC attendue demain
   const nt = o.night, bed = nt ? ` Grosse journée : vise d'être endormi vers ${nt.at}${nt.dev != null && nt.dev < 0 ? ` ; demain ta VFC sera sans doute ${Math.abs(nt.dev)} % sous ta normale, c'est ta réaction habituelle` : ""}.` : "";
@@ -298,6 +301,24 @@ function todaySessions(pl, TYPES, acts) {
   (acts || []).filter(a => !used.has(a.id)).forEach(a => done.push({ label: a.n || "sans nom", min: min([a]), plan: false }));
   const left = S.find(p => p.st !== "done" && p.st !== "missed");
   return { planned: left ? { label: lab(left), dur: left.dur, hard: !!(TYPES[left.t] && TYPES[left.t].hard) } : null, done };
+}
+
+// programme du jour pour la carte Aujourd'hui : { bike, run, key, muscu, extra } lus dans le Plan (mêmes séances, même état que l'onglet Plan)
+function todayTodo(P, today, done) {
+  if (!P || !P.plannedFor) return null;
+  const k = ymd(today), T = { extra: (done || []).filter(x => !x.plan) };
+  const hm = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? " " + String(m % 60).padStart(2, "0") : ""}` : `${m} min`;
+  const tc = t => (P.TYPES[t] && P.TYPES[t].c) || "var(--ghost)";
+  try {
+    const b = P.plannedFor(k, "bike"), r = P.plannedFor(k, "run");
+    if (b) T.bike = { title: (b.w && b.w.title) || b.label, meta: [b.dur ? hm(b.dur) : "", PLACE[b.place] || "", b.w && b.w.tss ? `≈ ${nf(b.w.tss)} de charge` : ""].filter(Boolean).join(" · "), st: b.st, c: tc(b.t) };
+    if (r) T.run = { title: (r.w && r.w.title) || r.label, meta: [r.dur ? hm(r.dur) : "", r.slot === "add" ? "en plus du vélo" : ""].filter(Boolean).join(" · "), st: r.st, c: tc(r.t) };
+    const m = P.muscuOn && P.muscuOn(k); if (m) T.muscu = m;
+    // séance clé course de la semaine (sans jour fixe) : le jour où elle est sur la montre, sinon le premier jour conseillé (comme la semaine du Plan)
+    const K = P._key && P._key.week(mondayOf(today));
+    if (K && !K.done && !T.run && window.Seances) { const st = Seances.status(K.mon, K.w.spec), d = st.k === "ok" && st.date ? st.date : K.days[0]; if (d === k) T.key = { title: K.w.title, c: tc(K.t) }; }
+  } catch (e) {}
+  return T;
 }
 
 // 3. Où j'en suis de mes objectifs ? Départ = valeur connue au 1er janvier (sinon la première de l'année), arrivée = objectif, repère = part du chemin faite
@@ -473,38 +494,63 @@ function miniCurve(box, pts, pk, loads) {
   s += `<circle cx="${x(last.t)}" cy="${y(last.ctl)}" r="4.4" fill="var(--accent)" stroke="var(--card)" stroke-width="1.5"/></svg>`;
   box.innerHTML = s;
 }
-// Jauge colorée avec repère. segs : [[borne haute, couleur, libellé]] du plus bas au plus haut ; good : borne basse de la zone « bon pour toi »
-// « bon pour toi » au début de la zone verte, ou au bout de la jauge si le repère tomberait dessus (jusqu'à 26 % de large sur téléphone)
-const goodLab = (g, m) => { const L = 26, at = (m < g - 4 || m > g + L) ? `left:${g}%` : (m < 100 - L - 4 ? "right:0" : null);
-  return at ? `<em class="sygood" style="${at}">bon pour toi${at.startsWith("left") ? " ›" : ""}</em>` : ""; };
-function gauge(v, min, max, segs, good, unitTxt) {
-  const pos = x => clamp01((x - min) / (max - min) * 100);
-  let lo = min; const bars = segs.map(([hi, c, l]) => { const w = pos(Math.min(hi, max)) - pos(lo), out = `<i style="width:${w}%;background:${c}" title="${l}"></i>`; lo = hi; return out; }).join("");
-  const labs = (() => { let l0 = min; return segs.map(([hi, , l]) => { const a = pos(l0), b = pos(Math.min(hi, max)); l0 = hi; return `<span style="left:${(a + b) / 2}%">${l}</span>`; }).join(""); })();
-  return `<div class="sygbar" role="img" aria-label="${unitTxt}"><div class="sygseg">${bars}</div>${good != null ? goodLab(pos(good), pos(v)) : ""}<b class="sygmark" style="left:${pos(v)}%"></b></div><div class="sygl">${labs}</div>`;
-}
 const FRAIS = { min: -40, max: 25, segs: [[-25, "var(--bad)", "très chargé"], [-10, "var(--warn)", "chargé"], [5, "var(--info)", "équilibré"], [25, "var(--good)", "frais"]], good: 5 };
-const RECUPG = { min: 0, max: 100, segs: [[READY_LOW, RECUP_COL[3], "basse"], [65, RECUP_COL[2], "moyenne"], [100, RECUP_COL[0], "bonne"]], good: 65 };
 
 // ------------------------------------------------------------------ Rendu : les cinq blocs
 function blkProgress(D) {
-  const P = D.prog; if (!P) return `<section class="card hud span12 syblk" id="syProg"><h2>Est-ce que je progresse ?</h2>${note("Pas encore assez d'historique pour calculer ton niveau d'entraînement.")}</section>`;
+  const P = D.prog; if (!P) return `<section class="card span12 syblk" id="syProg"><h2>Est-ce que je progresse ?</h2>${note("Pas encore assez d'historique pour calculer ton niveau d'entraînement.")}</section>`;
   const v = P.v30, arrow = !v ? "" : P.word === "en hausse" ? "↑" : P.word === "en baisse" ? "↓" : "→", cls = P.word === "en hausse" ? "good" : P.word === "en baisse" ? "bad" : "";
   const ref = v ? `<span class="syvar"><span class="dpill ${cls}">${arrow} ${Math.abs(v.delta) < .5 ? "inchangé" : `${sgn(v.delta)} pt${Math.abs(v.delta) >= 1.5 ? "s" : ""}${v.pct == null ? "" : ` (${sgn(v.pct)} %)`}`}</span> en 30 jours</span>` : `<span class="syvar">variation sur 30 jours : pas assez de recul</span>`;
   const pk = P.peak ? `<small>${P.atPeak ? "ton plus haut de l'année" : `pic de l'année : ${nf(P.peak.v)} (${dayMonth(P.peak.t)}) · tu es à ${nf(P.share)} %`}</small>` : "";
-  return `<section class="card hud span12 syblk" id="syProg"><h2>Est-ce que je progresse ?</h2><p class="syans">${P.text}</p>
+  const f = D.fit[D.fit.length - 1];
+  return `<section class="card span12 syblk" id="syProg"><h2>Est-ce que je progresse ?</h2><p class="syans">${P.text}</p>
     <div class="synum"><span class="crbig syctl">${nf(P.cur)}</span><div class="synumt"><span class="sylab">niveau d'entraînement ${q("niveau")}</span>${ref}${pk}</div></div>${helpP("niveau")}
     <div id="syMini"></div><div class="legend bm-leg syrib">${FRAIS.segs.slice().reverse().map(([, c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("")}<span>ruban : fraîcheur jour par jour</span></div>
+    <p class="syfatl">Fatigue récente : <b>${nf(f.atl)}</b> ${q("fatigue")} <span>contre un niveau de ${nf(f.ctl)} : ${f.atl > f.ctl ? "plus fatigué que ton habitude" : "moins fatigué que ton habitude"}</span></p>${helpP("fatigue")}
     <div class="meth"><span>charge 42 j / 7 j · fenêtre de ${FIT_DAYS} j, comme le Plan</span><span>6 derniers mois</span></div>${D.pal ? `<p class="syobl">${D.pal} <a href="#plan" data-go="plan" role="button">Voir dans le Plan</a></p>` : ""}${window.Recap ? window.Recap.entryHtml() : ""}</section>`;
 }
+// Aujourd'hui (la donnée phare de l'onglet, HUD) : la réponse du jour, trois chiffres, le programme du Plan et les alertes, en un écran.
+// Le détail reste dans Récup (la nuit), le Plan (la séance) et les Détails (courbes) : un toucher sur une ligne y mène.
+const HM_SHORT = { hrv: "VFC basse", rhr: "cœur au repos haut", resp: "respiration rapide", spo2: "oxygène bas", sstress: "stress du sommeil haut" };
+const PLACE = { mw: "MyWhoosh", out: "dehors", any: "dehors ou MyWhoosh" };
+function nowCell(lab, val, col, sub, help, go) {
+  return `<div class="synowc"${go ? ` role="button" tabindex="0" data-go="${go}"` : ""}><span class="sylab">${lab}${help ? " " + q(help) : ""}</span><b${col ? ` style="color:${col}"` : ""}>${val}</b><small>${sub}</small></div>`;
+}
+function taskRow(o) {
+  const st = o.st === "done" ? `<span class="syts ok">faite ✓</span>` : o.st === "missed" ? `<span class="syts ko">non faite</span>` : o.st === "rest" ? "" : `<span class="syts">à faire</span>`;
+  return `<button type="button" class="sytask${o.st === "rest" ? " rest" : ""}" data-go="plan" style="--tc:${o.c || "var(--ghost)"}"><span class="sytw">${o.when}</span><span class="sytt">${esc_(o.title)}${o.meta ? `<small>${o.meta}</small>` : ""}</span>${st}</button>`;
+}
+function todoHtml(T) {
+  if (!T) return "";
+  const rows = [];
+  if (T.muscu) rows.push(taskRow({ when: "matin", title: `Muscu · ${T.muscu.label}`, meta: "", st: T.muscu.st, c: "var(--z7)" }));
+  if (T.run) rows.push(taskRow({ when: "course", title: T.run.title, meta: T.run.meta, st: T.run.st, c: T.run.c }));
+  if (T.key) rows.push(taskRow({ when: "course", title: T.key.title, meta: "séance clé de la semaine, jour conseillé", st: "plan", c: T.key.c }));
+  if (T.bike) rows.push(taskRow({ when: "vélo", title: T.bike.title, meta: T.bike.meta, st: T.bike.st, c: T.bike.c }));
+  else rows.push(taskRow({ when: "vélo", title: "Repos vélo", meta: "", st: "rest" }));
+  T.extra.forEach(x => rows.push(taskRow({ when: "en plus", title: x.label, meta: x.min ? `${x.min} min` : "", st: "done", c: "var(--accent)" })));
+  return `<div class="sytodo"><h3 class="syh3">Au programme <a href="#plan" data-go="plan" role="button">Ouvrir le Plan</a></h3>${rows.join("")}</div>`;
+}
 function blkToday(D) {
-  const A = D.adv, f = D.fit[D.fit.length - 1], rec = D.rec;
-  const recRow = rec.score != null
-    ? `<div class="sygauge"><div class="sygh"><span>Récup du jour ${q("recup")}</span><b style="color:${rec.color}">${nf(rec.score)}<small>/100</small></b><small>${esc_(rec.label || "")}${rec.today ? "" : ` · dernière nuit enregistrée (${dShort(rec.t)})`}</small></div>${gauge(rec.score, RECUPG.min, RECUPG.max, RECUPG.segs, RECUPG.good, "Récup du jour")}${helpP("recup")}</div>`
-    : `<div class="sygauge"><div class="sygh"><span>Récup du jour</span><small>pas de nuit enregistrée</small></div></div>`;
-  return `<section class="card span12 syblk" id="syToday"><h2>Que faire aujourd'hui ?</h2><p class="syans" style="--c:${BAND[A.tone]}">${A.text}</p>
-    <div class="sygauges"><div class="sygauge"><div class="sygh"><span>Fraîcheur ${q("fraicheur")}</span><b style="color:${BAND[A.tone === "bad" ? "bad" : A.label === "chargé" ? "mid" : "good"]}">${f.tsb >= 0 ? "+" : ""}${nf(f.tsb)}</b><small>${A.label}</small></div>${gauge(f.tsb, FRAIS.min, FRAIS.max, FRAIS.segs, FRAIS.good, "Fraîcheur")}${helpP("fraicheur")}</div>${recRow}</div>
-    <p class="syfatl">Fatigue récente : <b>${nf(f.atl)}</b> ${q("fatigue")} <span>contre un niveau de ${nf(f.ctl)} : ${f.atl > f.ctl ? "plus fatigué que ton habitude" : "moins fatigué que ton habitude"}</span></p>${helpP("fatigue")}</section>`;
+  const A = D.adv, f = D.fit[D.fit.length - 1], rec = D.rec, H = D.health;
+  const fcol = BAND[A.label === "très chargé" ? "bad" : A.label === "chargé" ? "mid" : "good"];
+  const cells = [
+    rec.score != null ? nowCell("Récup", `${nf(rec.score)}<small>/100</small>`, rec.color, rec.today ? esc_(rec.label || "") : `dernière nuit : ${dShort(rec.t)}`, "recup", "recup")
+      : nowCell("Récup", "–", null, "pas de nuit enregistrée", "recup", "recup"),
+    nowCell("Fraîcheur", `${f.tsb >= 0 ? "+" : ""}${nf(f.tsb)}`, fcol, A.label, "fraicheur"),
+    H && H.n ? nowCell("Santé de la nuit", H.bad.length ? `${H.bad.length}<small> signal${H.bad.length > 1 ? "s" : ""}</small>` : "OK", BAND[H.bad.length >= 2 ? "bad" : H.bad.length ? "mid" : "good"],
+      H.bad.length ? H.bad.map(x => HM_SHORT[x.k]).join(", ") : `${H.n} mesures dans ta normale`, "", "recup")
+      : nowCell("Santé de la nuit", "–", null, "pas de mesure cette nuit", "", "recup"),
+  ];
+  const on = DETECTORS.filter(([k]) => D.det.res[k].active), nod = DETECTORS.every(([k]) => D.det.res[k].status === "nodata");
+  const alerts = on.length ? `<div class="syalerts">${on.map(([k, , , title]) => { const t = DET_TXT[k](D.det.res[k]);
+      return `<details class="syalert"><summary><b>${title}</b> : ${t.tip}</summary><p>${t.why}</p>${k === "gray" ? grayBar(D) : ""}</details>`; }).join("")}</div>`
+    : nod ? "" : `<p class="syok">✓ Aucune alerte : ni zone grise, ni charge qui s'emballe, ni VFC basse, ni dette de sommeil.</p>`;
+  const ch = D.chain, chain = ch && ch.km >= ch.lim ? `<p class="sychain"><b>Chaîne</b> : ${nf(ch.km)} km dehors depuis le dernier graissage, c'est le moment. <a href="#sortie" data-go="sortie" role="button">Graissée ?</a></p>` : "";
+  return `<section class="card hud span12 syblk" id="syToday"><h2>Aujourd'hui <small>${new Date(D.now).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</small></h2>
+    <p class="syans" style="--c:${BAND[A.tone]}">${A.text.replace(/ ([:;?!])/g, "\u00a0$1")}</p>
+    <div class="synow">${cells.join("")}</div>${helpP("recup")}${helpP("fraicheur")}
+    ${todoHtml(D.todo)}${alerts}${chain}</section>`;
 }
 function blkWx() {
   return `<section class="card span12 syblk" id="syWx" hidden><h2>Ce week-end, dehors ?</h2><div id="syWxBody"></div></section>`;
@@ -547,7 +593,7 @@ function blkGoals(D) {
       <div class="syprog" role="img" aria-label="${name} : ${nf(o.pct)} % du chemin"><div class="syfill" style="width:${o.bar}%;background:${ok ? "var(--good)" : "var(--accent)"}"></div><b class="symark" style="left:${o.bar}%"><span>${nf(o.cur, dec)}${u}</span></b></div>
       <div class="syscale"><span>${nf(o.start, dec)}${u} <small>${dShort(o.startT)}</small></span><span class="sypct">${o.pct < 0 ? "recul de " + nf(-o.pct) : nf(o.pct)} % du chemin</span><span>${nf(o.goal, dec)}${u}</span></div>
       <p class="syobl">${objLine(P, unit, dec, G.date)}</p>${extra}</div>`; };
-  return `<section class="card span12 syblk" id="syGoals"><h2>Où j'en suis de mes objectifs ?</h2><p class="syans">${objectivesAnswer([{ name: "FTP", verdict: D.proj.ftp && D.proj.ftp.verdict }, { name: "VO2max", verdict: D.proj.vo2 && D.proj.vo2.verdict }])}</p>
+  return `<section class="card span12 syblk" id="syGoals" data-fold="syGoals"><h2>Où j'en suis de mes objectifs ?</h2><p class="syans">${objectivesAnswer([{ name: "FTP", verdict: D.proj.ftp && D.proj.ftp.verdict }, { name: "VO2max", verdict: D.proj.vo2 && D.proj.vo2.verdict }])}</p>
     <div class="syobjs">${row("FTP", O.ftp, D.proj.ftp, "W", PROJ.ftpDec, O.ftpCheck ? `<p class="syobl">${O.ftpCheck}</p>` : "")}${row("VO2max", O.vo2, D.proj.vo2, "", PROJ.vo2Dec)}
       <div class="syobj"><div class="syoh"><b>Ultra : ${num(ULTRA.km)} km à ${num(ULTRA.kmh)} km/h</b>${O.ultra.ok ? `<span class="syverd" style="color:var(--good)">Prêt</span>` : ""}</div><p class="syobl">${O.ultra.text}</p></div></div>
     <p class="note">Objectifs au ${endLabel(G.date)} : ${num(G.ftp)} W et ${num(G.vo2, G.vo2 % 1 ? 1 : 0)} de VO2max. <a href="#plan" data-go="plan" role="button">Les modifier dans le Plan</a>. FTP mesurée : meilleur 20 min × 95 % ou meilleur 1 h.</p></section>`;
@@ -557,12 +603,6 @@ function grayBar(D) {
   if (!window.Zones || !Zones.zbar) return "";
   const g = Zones._.agg(D.acts, "all", D.now - Zones._.WIN * DAY, D.now); if (!g.total) return "";
   return Zones.zbar(g.sec) + `<div class="meth"><span>fréquence cardiaque · vélo + course · ${Zones._.WIN} j</span><span>n = ${g.n} séances</span></div>`;
-}
-function blkDet(D) {
-  const rows = DETECTORS.filter(([k]) => D.det.res[k].active).map(([k, , , title]) => { const t = DET_TXT[k](D.det.res[k]);
-    return `<div class="sydet on"><div class="syd1"><span class="sydot2" style="background:var(--accent)"></span><b>${title}</b></div><p class="bm-p">${t.why}</p>${k === "gray" ? grayBar(D) : ""}<p class="bm-p sytip">À faire : ${t.tip}</p></div>`; }).join("");
-  const any = !!rows, nod = DETECTORS.every(([k]) => D.det.res[k].status === "nodata");
-  return `<section class="card span12 syblk" id="syDet"><h2>Quelque chose cloche ?</h2><p class="syans ${any ? "" : "syokp"}">${any ? "" : nod ? "" : "✓ "}${detAnswer(D.det.res)}</p>${rows ? `<div class="sydets">${rows}</div>` : ""}</section>`;
 }
 function blkWeek(D) {
   const sh = D.share, active = SPORTS.filter(([k]) => sh[k] > 0);
@@ -691,8 +731,14 @@ function gather() {
   try { if (planAPI && planAPI.watch) planAPI.watch(); } catch (e) {}   // séances clés course vers la montre, même sans ouvrir le Plan (seances.js)
   let planned = null, done = []; try { const pl = planAPI && planAPI.plannedFor(ymd(today)); if (pl) ({ planned, done } = todaySessions(pl, planAPI.TYPES, planAPI.doneOn ? planAPI.doneOn(ymd(today)) : [])); else if (planAPI && planAPI.doneOn) done = todaySessions(null, planAPI.TYPES, planAPI.doneOn(ymd(today))).done; } catch (e) {}
   const f = fit[fit.length - 1];
-  const adv = advice({ tsb: f.tsb, reco: rec.today ? rec.score : null, hrvLow: res.hrv.active, planned, done, night: (() => { try { return window.Recup?.tonight?.(today) || null; } catch (e) { return null; } })() });
-  return { pal, today, now, acts, loads, daily, profile, proj, obj, det: { res, hist }, report, dctx, fit, prog: fit.length ? progress(fit) : null, adv, planned, share: sportShare(daily, today), weeks: weeklyBySport(daily, today), week: weekStats(acts, today, a => ch.tssOf(a)),
+  // moniteur santé de Récup sur la nuit de ce matin (2 signaux et plus : Récup dit « allège », la Synthèse aussi)
+  let health = null; try { const R = window.Recup, i = recDays.indexOf(last); if (rec.today && i >= 0 && R._.healthAt) health = R._.healthAt(recDays, i); } catch (e) {}
+  const todo = todayTodo(planAPI, today, done);
+  let chain = null; try { chain = window.Chain && window.Chain.status ? window.Chain.status() : null; } catch (e) {}
+  // séance clé course de la semaine conseillée aujourd'hui (sans jour fixe) : le conseil porte sur elle s'il n'y a rien d'autre à faire
+  if (!planned && todo && todo.key) planned = { label: todo.key.title, dur: null, hard: true, when: "aujourd'hui" };
+  const adv = advice({ tsb: f.tsb, reco: rec.today ? rec.score : null, hrvLow: res.hrv.active, health: health ? health.bad.length : 0, planned, done, night: (() => { try { return window.Recup?.tonight?.(today) || null; } catch (e) { return null; } })() });
+  return { pal, today, now, acts, loads, daily, profile, proj, obj, det: { res, hist }, report, dctx, fit, health, todo, chain, prog: fit.length ? progress(fit) : null, adv, planned, share: sportShare(daily, today), weeks: weeklyBySport(daily, today), week: weekStats(acts, today, a => ch.tssOf(a)),
     ftp: { cur: ftpNow, ser: ftpSer, meas: lastFtp, v30: lastFtp ? listVariation(ftpSer, now, 30) : null },   // variation : la mesure contre la mesure, jamais la FTP du Plan contre une mesure
     vo2: { cur: vo2Cur, date: vo2Ser.length ? vo2Ser[vo2Ser.length - 1].t : null, ser: vo2Ser, v30: listVariation(vo2Ser, now, 30) },
     thr: { pace: p.runPace, src: thrSrc }, rec };
@@ -775,7 +821,7 @@ function render() {
   const per = +lsGet(K_PERIOD); S_.period = PERIODS.some(p => p[0] === per) ? per : 12;
   if (!(typeof S !== "undefined" && S.all.length)) { box.innerHTML = `<div class="card empty"><b>Pas encore de données</b>Lance le workflow « Mise à jour Garmin » puis reviens ici.</div>`; return; }
   const D = S_.D = gather();
-  box.innerHTML = `<div class="grid">${blkReleve(D)}${blkProgress(D)}${blkToday(D)}${blkWx()}${blkGoals(D)}${blkDet(D)}${blkWeek(D)}${detailsHtml(D)}</div>`;
+  box.innerHTML = `<div class="grid">${blkToday(D)}${blkReleve(D)}${blkWx()}${blkWeek(D)}${blkProgress(D)}${blkGoals(D)}${detailsHtml(D)}</div>`;
   if (D.prog) miniCurve(document.getElementById("syMini"), D.fit.slice(-CURVE_DAYS), D.prog.peak, D.loads);
   const det = document.getElementById("syDetails"); if (det && det.open) plotDetails(D);
   bind(box);
@@ -796,7 +842,7 @@ function mountIA() {
       return document.getElementById("syReleve") ? `Bilan de la semaine dernière (du lundi au dimanche, relevé affiché), demandé ${IA.rel(now)}, au début de la semaine suivante.`
         : `Bilan de la semaine en cours, du lundi à ${IA.rel(now)}${wd < 6 ? ` : elle n'est pas finie, il reste ${6 - wd} jour${6 - wd > 1 ? "s" : ""} après aujourd'hui` : ", son dernier jour"}.`; },
     extra: () => IA.weekExtra(!!document.getElementById("syReleve")),
-    ctx: () => T(["#syReleve", "#syWeek", "#syProg .syans", "#syDet"]) });
+    ctx: () => T(["#syReleve", "#syWeek", "#syProg .syans", "#syToday .syalerts"]) });
 }
 function bind(box) {
   box.querySelectorAll("[data-per]").forEach(b => b.onclick = () => { lsSet(K_PERIOD, b.dataset.per); S_.period = +b.dataset.per; box.querySelectorAll("[data-per]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); plotCurve(S_.D); });
