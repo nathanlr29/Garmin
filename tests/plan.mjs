@@ -856,3 +856,66 @@ console.log("ok plan (course) : modes, volumes, plafonds, placement, liens valid
   const b3 = h2.Plan._eff(MON, cfg, ctx).items[dd].bike; assert.equal(b3.t, "ss", "R4 ne bloque pas une séance ajoutée"); assert.ok(!b3.rest);
   console.log("ok plan (séance vélo ajoutée) : par défaut, type changeable, reste inchangé, pas de repos imposé");
 }
+// ---- 11. courses proposées par le Plan (runPlan, 14/12/2026 : « les CAP ne se mettent pas sur la semaine en fonction de ma forme ») :
+// sorties du palier et séance clé placées chaque jour selon la forme du matin, le vélo prévu ou fait, la muscu, et ce qui est déjà couru
+{
+  const MON = new Date(2026, 11, 14), MK = "2026-12-14", LAD = [[25, 25, 30], [25, 30, 35], [30, 30, 40], [25, 25, 30], [25, 25, 30, 40], [25, 30, 35, 45]];
+  let id = 9500; const run = (dt, min, n = "Footing") => ({ id: id++, n, t: "running", dt, d: `${ymd(dt)}T${pad(dt.getHours())}:00:00`, mt: min * 60, m: min * 60 / 360 * 1000, km: min / 6, te: 2.5, hr: 140 });
+  // reprise suivie à la lettre du 2 novembre au 13 décembre (palier 1 à 6 réussis) : semaine du 14 décembre = palier 7, séance clé seuil
+  const hist = LAD.flatMap((L, w) => L.map((m, i) => run(new Date(2026, 10, 2 + 7 * w + [0, 2, 4, 6][i], 12), m)));
+  const H = (acts = [], at = [0, 8]) => { const h = load({ acts: [...hist, ...acts], course: COURSE }); vm.runInContext(read("../reprise.js"), h.ctx); h.ctx.Reprise = h.win.Reprise;
+    h.store.set("runThrPace", "266"); h.store.set("planSince", '"2026-10-01"'); h.clock.t = new Date(2026, 11, 14 + at[0], at[1]).getTime(); return h; };
+  const ctxP = (o = {}) => ({ ...SIT.frais, prev: PREV[0], rc: null, noRuns: true, sugRuns: true, night: null, ...o });
+  const eff = (h, cfg = CFGS.six, o) => h.Plan._eff(MON, cfg, ctxP(o));
+  const sug = W => W.items.filter(it => it.run && it.run.sug);
+  // la base : palier 7 (seuil), 4 sorties dont la séance clé, pas deux jours de course de suite
+  const W0 = eff(H()), R0 = W0.runPlan;
+  assert.ok(R0 && R0.L && R0.L.k === 6 && R0.split, "palier 7 de la reprise : " + JSON.stringify(R0 && R0.L));
+  assert.equal(R0.key.base, "rthr"); assert.ok(R0.key.d != null, "séance clé placée");
+  assert.equal(sug(W0).length + R0.unplaced.length, 4, "4 sorties : placées ou signalées");
+  assert.equal(eff(H(), CFGS.six, { sugRuns: false }).runPlan, undefined, "sans sugRuns (tests du moteur vélo) : rien");
+  // 1. forme du matin : récup < 45 ou VFC basse → pas de séance clé aujourd'hui ; récup < 35 → pas de course du tout
+  for (const [o, re] of [[{ ready: { today: 40, last: 40, avg3: 50 } }, /récup à 40\/100/], [{ night: { hrv: 70, hrvLo: 87, hrvUp: 111 } }, /VFC à 70 ms, sous ta zone normale de 87 à 111 ms/]]) {
+    const W = eff(H(), CFGS.cinq, o), R = W.runPlan;
+    assert.notEqual(R.key.d, 0, "pas de séance clé ce matin"); assert.ok(R.gate.hard);
+    assert.equal(R.todayNo, "pas de séance clé"); assert.match(R.todayWhy, re);
+    if (W.items[0].run) { assert.equal(W.items[0].run.t, "rfoot"); assert.equal(W.items[0].run.dur, Math.min(...sug(W).filter(it => !it.run.key).map(it => it.run.dur)), "footing le plus court"); }
+  }
+  { const W = eff(H(), CFGS.cinq, { ready: { today: 30, last: 30, avg3: 40 } }), R = W.runPlan;
+    assert.ok(!W.items[0].run, "récup à 30 : pas de course"); assert.equal(R.todayNo, "pas de course"); }
+  { const R = eff(H(), CFGS.cinq, { ready: { today: 30, last: 30, avg3: 40 } }), R2 = eff(H([], [1, 8]), CFGS.cinq, { ready: { today: 30, last: 30, avg3: 40 } });
+    assert.ok(R.runPlan.gate.rest && R2.runPlan.gate.rest); }
+  // 2. lendemain d'une grosse journée (4 h 30 de vélo dimanche, le cas du 14/12/2026) : ni course lundi, ni séance dure mardi
+  { const big = { id: 9900, n: "Grosse sortie", t: "Ride", dt: new Date(2026, 11, 13, 9), d: "2026-12-13T09:00:00", mt: 4.5 * 3600, km: 126, np: 185, w: 175, te: 3.5, hr: 140 };
+    const W = eff(H([big]), CFGS.six), R = W.runPlan;
+    assert.ok(!W.items[0].run, "pas de course lundi : " + JSON.stringify(W.items[0].run));
+    assert.ok(R.key.d !== 0 && R.key.d !== 1, "séance clé ni lundi ni mardi : " + R.key.d);
+    assert.equal(R.todayNo, "pas de séance clé"); assert.match(R.todayWhy, /lendemain d'une grosse journée/); }
+  // 3. règles, sur 4 semaines types × 7 jours × matin et soir
+  let n = 0;
+  for (const [cn, cfg] of Object.entries(CFGS)) for (let d = 0; d < 7; d++) for (const hh of [8, 21]) {
+    const W = eff(H([], [d, hh]), cfg), R = W.runPlan, from = d + (hh >= 20 ? 1 : 0), I = W.items;
+    const dur = (b) => b && b.st !== "missed" && (["long", "grp"].includes(b.t) || b.rest);
+    sug(W).forEach(it => { const x = it.day, r = it.run; n++;
+      assert.ok(x >= from, `${cn} j${d} ${hh}h : rien avant ${from} (${x})`); assert.equal(r.st, "plan");
+      assert.ok(!dur(I[x].bike), `${cn} j${d} ${hh}h : pas de course un jour de sortie longue, de groupe ou de repos (${x})`);
+      if (r.key) { assert.ok(!R.hd.includes(x), `${cn} : séance clé un jour dur (${x}, ${R.hd})`);
+        if (x > 0) assert.ok(!(I[x - 1].bike && I[x - 1].bike.st !== "missed" && ["long", "grp"].includes(I[x - 1].bike.t)) && !(I[x - 1].muscu && I[x - 1].muscu.s === "legs" && I[x - 1].muscu.st !== "missed"), `${cn} : séance clé le lendemain d'une grosse journée ou des jambes (${x})`); }
+      if (R.split) assert.ok(!(I[x + 1] && I[x + 1].run && I[x + 1].run.sug), `${cn} j${d} : deux jours de course de suite (${x})`); });
+  }
+  assert.ok(n > 50, "assez de cas : " + n);
+  // 4. « Pas ce jour-là » : la séance clé change de jour, le jour reste sans course ; « Rendre ce jour au plan »
+  { const h = H(), kd = eff(h).runPlan.key.d; h.store.set("planOv:" + MK, JSON.stringify({ [kd]: { run: 0 } }));
+    const W = eff(h); assert.ok(!W.items[kd].run && W.items[kd].runOff); assert.notEqual(W.runPlan.key.d, kd);
+    h.store.set("planOv:" + MK, "{}"); assert.equal(eff(h).runPlan.key.d, kd); }
+  // 5. ce qui est fait : une séance seuil faite lundi tient lieu de séance clé ; un footing fait compte une sortie
+  { const W = eff(H([run(new Date(2026, 11, 14, 12), 40, "Seuil #1 3 × 4'")], [0, 21])), R = W.runPlan;
+    assert.equal(R.key.act.d, 0); assert.ok(!sug(W).some(it => it.run.key), "plus de séance clé à placer"); assert.equal(R.doneN, 1);
+    assert.equal(sug(W).length + R.unplaced.length, 3, "les 3 footings restent"); }
+  { const W = eff(H([run(new Date(2026, 11, 14, 12), 30)], [0, 21])), R = W.runPlan;
+    assert.ok(!R.key.act && R.key.d != null, "footing fait : la séance clé reste"); assert.equal(sug(W).length + R.unplaced.length, 3, "un footing compté"); }
+  // 6. séance clé passée à la main : plus de séance clé, les footings restent
+  { const h = H(); h.Plan._skip(MK, true); const W = eff(h); assert.equal(W.runPlan.key, null); assert.ok(W.runPlan.skipped);
+    assert.ok(!sug(W).some(it => it.run.key)); }
+  console.log(`ok plan (courses proposées) : palier, forme du matin, lendemain de grosse journée, ${n} sorties vérifiées, pas ce jour-là, séances faites, séance passée`);
+}

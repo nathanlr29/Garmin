@@ -539,8 +539,10 @@ function buildRun(type, durMin, thr, o = {}) {
     const P = o.P || Seances.paces(Seances.source({ fallback: thr })), w = Seances.build(type, durMin, { ...o, P });
     if (w) return { ...w, tss: runTss(type, durMin), thr: P.T, key: true };
   }
-  const T = durMin * 60, S = [], M = m => m * 60, km = (d, v) => d * v / thr;
-  const one = (d, label, v, rpe) => S.push({ d, label, v, pace: thr / v, rpe, km: km(d, v) });
+  const T = durMin * 60, S = [], M = m => m * 60, km = (d, v) => d * v / thr, E = o.P && o.P.E;
+  // footing et sortie longue : zone facile de Daniels (63-72 % de la VDOT) quand les allures des séances clés sont là, sinon RUN_EASY × seuil
+  const one = (d, label, v, rpe) => { if (E && (v === RUN_V.foot || v === RUN_V.long)) { const p = (E[0] + E[1]) / 2; S.push({ d, label, v: thr / p, pace: p, plo: E[0], phi: E[1], rpe, km: d / p }); }
+    else S.push({ d, label, v, pace: thr / v, rpe, km: km(d, v) }); };
   const warm = m => one(M(m), "Échauffement", RUN_V.warm, RPE_RUN.easy), cool = m => one(M(m), "Retour au calme", RUN_V.warm, RPE_RUN.easy);
   const wu = durMin >= 35 ? 5 : 3, body = (m, label, v, rpe) => { const d = T - 2 * M(m); if (d > 0) one(d, label, v, rpe); };
   let title = TYPES[type].l, goal = "";
@@ -672,7 +674,128 @@ function runAdjust(out, o) {
       () => L.forEach(x => { x.run.t = "rfoot"; x.run.dur = RUN_RISK_DUR; x.run.changed = true; delete x.run.cool; }));
   }
 }
+// ------------------------------------------------------------------ Courses de la semaine, calées sur ta forme (demande de Nathan du 14/12/2026)
+// « Les CAP ne se mettent pas sur la semaine en fonction de ma forme ; ce matin une séance côtes était prévue alors que je suis fatigué. »
+// Le Plan propose où caser les sorties qui restent (palier de la reprise, puis entretien = dernier palier) et la séance clé de la semaine.
+// Rien n'est figé : tout est recalculé à chaque ouverture d'après ce qui est fait, le vélo prévu et la récup du matin.
+// - séance clé : jamais un jour dur (séance clé vélo, sortie longue ou de groupe, test, jambes, repos imposé, course dure), ni le lendemain d'une
+//   grosse journée (sortie longue ou de groupe, 3 h de vélo, 250 de charge), des jambes ou d'une course dure, ni (séance dure) le lendemain d'un
+//   repos imposé ; à côté d'une séance dure du vélo seulement s'il n'y a pas mieux ; aujourd'hui seulement si la récup du matin est ≥ 45 et la VFC
+//   de la nuit ≥ 95 % du bas de ta zone ; aucun jour possible pour une séance dure : footing + lignes droites à la place ;
+// - footings : jamais le jour d'une sortie longue, d'une grosse journée ou d'un repos imposé, plutôt les jours sans vélo ; pas deux jours de
+//   course de suite avant le palier 9 de la reprise (une sortie sans place saute) ; récup < 35 : pas de course aujourd'hui.
+// En production seulement (ctxFor : sugRuns) : les tests du moteur vélo (plan.ref.json) n'en voient rien.
+const RUN_GATE = { ready: 45, rest: 35, hrv: .95 };   // seuils de R2 / R2 bis du vélo ; VFC sous 95 % du bas de la zone : 17 % des matins (juin-déc. 2026)
+const RUN_BIG_H = 3;                                  // grosse journée pour la course : 3 h de vélo (ou BIG_DAY.load de charge)
+const RUN_KEY_RE = /seuil|vo2|côte|cote|lignes droites|allure semi|30\/15|30\/30|fractionn|interval/i;   // course faite qui tient lieu de séance clé
+const keyLight = (t, k) => t === "rstrides" || (t === "rhill" && !!window.Seances && Seances.LADDERS.rhill[k] && Seances.LADDERS.rhill[k].on <= 10);   // sprints de 10 s : presque sans fatigue
+const fastRun = (a, pace) => a.mt >= RUN_HARD_MIN * 60 && (a.m > 0 ? a.m : (a.km || 0) * 1000) / a.mt > RUN_HARD_V * 1000 / pace;
+// forme du matin pour la course du jour : séance dure interdite (récup < 45 ou VFC basse), course interdite (récup < 35)
+function runGate(ctx) {
+  const r = ctx.ready ? ctx.ready.today : null, n = ctx.night, why = [];
+  if (r != null && r < RUN_GATE.ready) why.push(`récup à ${r}/100`);
+  if (n && n.hrv > 0 && n.hrvLo > 0 && n.hrv < RUN_GATE.hrv * n.hrvLo) why.push(`VFC à ${Math.round(n.hrv)} ms, sous ta zone normale de ${Math.round(n.hrvLo)} à ${Math.round(n.hrvUp)} ms`);
+  return { hard: why.length > 0, rest: r != null && r < RUN_GATE.rest, why: why.join(", ") };
+}
+function runPlan(out, ctx) {
+  const X = window.Reprise && Reprise._, { mon, items, td } = out;
+  if (!window.Seances || td > 6 || (X && ymd(mon) < X.START)) return;
+  const acts = S.all || [], now = new Date(), F = weekFacts(mon), ftp = profile().ftp, pace = Charge.params().runPace || RUN_PACE0;
+  const L = ladderFor(acts, mon), ov = store2.get("planOv:" + ymd(mon)) || {}, notes = [];
+  // sorties de la semaine (min, de la plus longue à la plus courte) et séance clé
+  let durs = [], key = null, keyDur = null;
+  if (L) { durs = L.durs.slice(); if (L.key) { key = L.key; keyDur = L.keyDur; } }
+  else {
+    if (X) { const last = X.LADDER.length - 1, cap = X.longCap(acts, Math.min(Date.now(), mon.getTime())); durs = X.LADDER[out.ph.deload ? last - 1 : last].map(m => Math.min(m, cap)).sort((a, b) => b - a); }
+    if (!out.ph.deload) key = KEY_AFTER[Math.round(mon.getTime() / (7 * 864e5)) % 2];
+  }
+  const skipped = !!key && keySkip().includes(ymd(mon)); if (skipped) key = null;
+  const k = key && LAD(key) ? palFor(key, mon) : null;
+  let kDur = null;   // la séance clé prend la sortie la plus proche de sa durée (40 min pendant la reprise ; la plus courte à égalité)
+  if (key) { const want = keyDur || (LAD(key) ? Seances.fullMin(key, k) : 40), gap = d => Math.abs(d - want);
+    if (durs.length) { let bi = 0; durs.forEach((d, i) => { if (gap(d) < gap(durs[bi]) || (gap(d) === gap(durs[bi]) && d < durs[bi])) bi = i; }); kDur = keyDur ? durs[bi] : want; durs.splice(bi, 1); }
+    else kDur = want; }
+  // ce qui est fait ou déjà prévu à la main : une course qui ressemble à la séance clé la compte, les autres comptent les sorties les plus proches
+  const left = durs.slice(), take = m => { if (!left.length) return; let bi = 0; left.forEach((x, i) => { if (Math.abs(x - m) < Math.abs(left[bi] - m)) bi = i; }); left.splice(bi, 1); };
+  const e = key ? keyLog().find(x => x.w === ymd(mon)) : null, eD = e ? dayIndex(parseYmd(e.d), mon) : null;
+  let keyAct = null, keyOwn = null, doneMin = 0, doneN = 0;
+  for (let d = 0; d <= Math.min(td, 6); d++) F[d].runs.forEach(a => { doneMin += a.mt / 60; doneN++;
+    const isK = eD != null ? d === eD : RUN_KEY_RE.test(a.n || "") || fastRun(a, pace);
+    if (key && !keyAct && isK) keyAct = { d, a }; else take(a.mt / 60); });
+  items.forEach(it => { const r = it.run; if (!r || r.st !== "plan" || it.day < Math.max(td, 0)) return;
+    if (key && !e && !keyAct && !keyOwn && Seances.KEY.has(r.t)) keyOwn = it; else take(r.dur); });
+  const wantKey = !!key && !e && !keyAct && !keyOwn;
+  // drapeaux de chaque jour (-1 = dimanche d'avant, 7 = lundi suivant)
+  const P = ctx.prev || {}, nm = x => x && x.st !== "missed", sunK = ymd(addDays(mon, -1)), sunA = acts.filter(a => a.d.slice(0, 10) === sunK);
+  const fl = d => {
+    if (d > 6) return {};
+    if (d < 0) { const rh = sunA.filter(a => RIDE_TYPES.has(a.t)).reduce((s, a) => s + a.mt, 0) / 3600;
+      return { hardBike: !!P.hardSun, big: !!P.hardSun || rh >= RUN_BIG_H || (sunA.length > 0 && Charge.dayLoad(addDays(mon, -1)) >= BIG_DAY.load), legs: !!P.legsSun,
+        run: sunA.some(a => Charge.RUN_TYPES.has(a.t) && isTraining(a)), hardR: sunA.some(a => Charge.RUN_TYPES.has(a.t) && (fastRun(a, pace) || RUN_KEY_RE.test(a.n || ""))) }; }
+    const it = items[d], b = nm(it.bike) ? it.bike : null, R = F[d].rides, rh = R.reduce((s, a) => s + a.mt, 0) / 3600;
+    const hardBike = !!(b && (isKey(b.t) || b.t === "grp" || b.t.startsWith("test"))) || R.some(a => hardRide(a, ftp));
+    const big = !!(b && (isLong(b.t) || b.t === "grp")) || rh >= RUN_BIG_H || (d <= td && (R.length + F[d].runs.length) > 0 && Charge.dayLoad(addDays(mon, d)) >= BIG_DAY.load);
+    return { hardBike, big, legs: !!(it.muscu && it.muscu.s === "legs" && nm(it.muscu)), rest: !!(b && b.rest), bike: !!b, run: F[d].runs.length > 0 || !!nm(it.run),
+      hardR: F[d].runs.some(a => fastRun(a, pace) || RUN_KEY_RE.test(a.n || "")) || !!(nm(it.run) && TYPES[it.run.t].hard) };
+  };
+  const f = {}; for (let d = -1; d <= 7; d++) f[d] = fl(d);
+  const hard = d => { const x = f[d]; return !!(x.hardBike || x.big || x.legs || x.rest || x.hardR); };
+  const gate = out.isCur ? runGate(ctx) : { hard: false, rest: false, why: "" };
+  const from = td < 0 ? 0 : td + (now.getHours() >= 20 ? 1 : 0);
+  const free = []; for (let d = from; d < 7; d++) if (!(ov[d] && ov[d].run === 0) && !f[d].run && !(d === td && gate.rest)) free.push(d);
+  // séance clé : jours possibles, et « idéal » = pas de séance dure du vélo la veille ni de jour dur le lendemain
+  const okKey = (d, light) => !hard(d) && !f[d - 1].big && !f[d - 1].legs && !f[d - 1].hardR && (light || !f[d - 1].rest) && !(d === td && gate.hard);
+  const ideal = d => !f[d - 1].hardBike && !hard(d + 1);
+  const keySc = (d, light) => (f[d].bike ? -3 : 3) - .5 * d - (f[d - 1].hardBike ? (light ? 5 : 20) : 0) - (hard(d + 1) ? (light ? 4 : 15) : 0);
+  let kt = wantKey ? key : null, light = kt ? keyLight(kt, k) : false, down = null;
+  let kc = kt ? free.filter(d => okKey(d, light)) : [];
+  if (kt && !kc.length && !light) { const c2 = free.filter(d => okKey(d, true)); if (c2.length) { down = kt; kt = "rstrides"; light = true; kc = c2; } }
+  // footings : jamais le jour d'une grosse journée ni d'un repos imposé ; pas deux jours de suite en début de reprise
+  const split = !!(L && L.split), fixed = [-1, 0, 1, 2, 3, 4, 5, 6].filter(d => f[d].run);
+  const tired = d => (f[d - 1].big ? 1 : 0) + (d === td && gate.hard ? 1 : 0);   // lendemain de grosse journée, forme basse ce matin : footing court seulement
+  const footSc = d => (f[d].bike ? (f[d].hardBike ? -6 : -1) : 2) - (f[d].legs ? 4 : 0) - 2 * tired(d) - .1 * d;
+  const fc = free.filter(d => !f[d].big && !f[d].rest);
+  let best = null;
+  (kc.length ? kc : [null]).forEach(kd => { const av = fc.filter(d => d !== kd);
+    for (let n = Math.min(left.length, av.length); n >= 0; n--) {
+      if (best && (best.kd != null) === (kd != null) && best.n > n) break;
+      combos(av, n).forEach(ds => { const nw = new Set(kd != null ? [kd, ...ds] : ds), all = new Set([...fixed, ...nw]);
+        let adj = 0; all.forEach(d => { if (all.has(d + 1) && (nw.has(d) || nw.has(d + 1))) adj++; });   // jours de course collés, dont au moins un nouveau
+        if (split && adj) return;
+        const sc = (kd != null ? keySc(kd, light) : 0) + ds.reduce((s, d) => s + footSc(d), 0) - 3 * adj;
+        const cand = { kd, n, ds, sc }, better = !best || ((cand.kd != null) - (best.kd != null) || cand.n - best.n || cand.sc - best.sc - 1e-9) > 0;
+        if (better) best = cand; }); } });
+  const put = (d, t, dur, o = {}) => { items[d].run = { t, dur, st: "plan", sug: 1, slot: items[d].bike ? "add" : "alt", ...o }; };
+  let kd = null;
+  if (best) { kd = best.kd;
+    if (kd != null) put(kd, kt, kDur, { key: 1, ...(kt === key && k != null ? { k } : {}), ...(light || ideal(kd) ? {} : { loose: 1 }) });
+    // durées : les plus longues sur les jours sans vélo, puis le week-end
+    const room = d => (f[d].bike ? 0 : 2) + (d >= 5 ? 1 : 0) - 4 * tired(d);
+    best.ds.slice().sort((a, b) => room(b) - room(a) || a - b).forEach((d, i) => put(d, "rfoot", left[i])); }
+  const placed = best ? best.ds.length : 0, unplaced = left.slice(placed);
+  // pourquoi pas aujourd'hui, pourquoi moins de sorties
+  let todayWhy = "", todayNo = "";
+  if (td >= 0 && td <= 6 && td >= from && !f[td].run) {
+    const why = [gate.why, f[td - 1].big ? "lendemain d'une grosse journée" : f[td - 1].legs ? "lendemain des jambes" : f[td - 1].hardR ? "course dure hier" : "", f[td].rest ? "jour de repos" : hard(td) ? "journée déjà dure" : ""].filter(Boolean).join(", ");
+    if (gate.rest && (wantKey || left.length)) { todayNo = "pas de course"; todayWhy = gate.why; }
+    else if (wantKey && kd !== td && why) { todayNo = "pas de séance clé"; todayWhy = why; }
+  }
+  if (down) notes.push(`Pas de jour pour ${TYPES[down].l.toLowerCase()} sans enchaîner avec une séance dure : footing + lignes droites à la place, presque sans fatigue.`);
+  if (wantKey && kd == null) notes.push(free.length ? "Plus de jour possible pour la séance clé d'ici dimanche sans enchaîner avec une séance dure : elle saute cette semaine." : "Plus de jour pour la séance clé cette semaine.");
+  if (unplaced.length) notes.push(`${unplaced.length > 1 ? `${unplaced.length} sorties` : "Une sortie"} de ${unplaced.join(", ")} min sans place d'ici dimanche${split ? " (pas deux jours de course de suite en début de reprise)" : ""} : ${unplaced.length > 1 ? "elles sautent" : "elle saute"}, sans rattrapage.`);
+  const cat = d => ideal(d) ? 0 : 1;
+  out.runPlan = { L, k: L ? L.k : null, T: durs.reduce((a, x) => a + x, 0) + (kDur || 0), doneMin: Math.round(doneMin), doneN, gate, todayWhy, todayNo, notes, unplaced, split,
+    hd: [0, 1, 2, 3, 4, 5, 6].filter(hard), skipped,
+    key: key ? { t: kt || key, base: key, k, dur: kDur, d: kd, light, down, days: kd != null ? [kd].concat(kc.filter(d => d > kd && cat(d) <= cat(kd))) : [], loose: kd != null && !light && !ideal(kd),
+      done: e ? { d: e.d, ok: e.ok } : null, act: keyAct, own: keyOwn ? keyOwn.day : null } : null };
+}
+// semaine ajustée + courses proposées (production seulement : ctx.sugRuns)
 function effective(mon, c, ctx) {
+  const out = effBase(mon, c, ctx);
+  if (ctx.sugRuns) try { runPlan(out, ctx); } catch (e) { console.error(e); }
+  return out;
+}
+function effBase(mon, c, ctx) {
   const cur = mondayOf(new Date()), isCur = +mon === +cur, now = new Date();
   const base = baseWeek(mon, c, ctx), ph = phase(mon, c), key = ymd(mon), ov = store2.get("planOv:" + key) || {};
   const items = base.items.map((it, d) => { const o = ov[d] || {}; let bike = it.bike ? { ...it.bike, st: "plan" } : null;
@@ -687,7 +810,7 @@ function effective(mon, c, ctx) {
     else if (o.run && RUN_OWN(o.run)) { run = { ...(run || { slot: bike ? "add" : "alt" }), t: o.run.t, dur: o.run.dur, st: "plan", own: true, ...(run ? {} : { added: true }) }; delete run.cool; delete run.k;
       if (Number.isInteger(o.run.k) && LAD(o.run.t) && o.run.k >= 0 && o.run.k < LAD(o.run.t).length) run.k = o.run.k;
       if (o.run.flat && o.run.t === "rvo2") run.flat = 1; else delete run.flat; }
-    return { day: d, date: addDays(mon, d), bike, muscu: it.muscu ? { s: it.muscu, st: "plan", ...(it.mown ? { own: true } : {}) } : null, ...(it.mnone ? { mnone: true } : {}), ...(bikeOff ? { bikeOff: true } : {}), extra: [], ...(run ? { run } : {}) }; });
+    return { day: d, date: addDays(mon, d), bike, muscu: it.muscu ? { s: it.muscu, st: "plan", ...(it.mown ? { own: true } : {}) } : null, ...(it.mnone ? { mnone: true } : {}), ...(bikeOff ? { bikeOff: true } : {}), ...(o.run === 0 ? { runOff: true } : {}), extra: [], ...(run ? { run } : {}) }; });
   const out = { mon, ph, items, changes: [], K: base.K, tired: base.tired, isCur, td: isCur ? (now.getDay() + 6) % 7 : mon < cur ? 7 : -1, ...(base.run && !ctx.noRuns ? { runInfo: base.run } : {}) };
   if (out.td < 0) return out;  // semaine à venir : simple aperçu
   const td = out.td, F = weekFacts(mon), ftp = profile().ftp, undo = new Set(store2.get("planUndo:" + key) || []), lbl = store2.get("muscuLbl") || {};
@@ -928,7 +1051,7 @@ function weekStrip(W, mode = "all") {
     L.forEach(ses => ses.w.steps.forEach(s => { const w = s.d / maxT * Wd, f = Math.min(1.4, lvl(s)), h = Math.max(3, f / 1.4 * H);
       out += `<rect x="${x.toFixed(2)}" y="${(H - h).toFixed(1)}" width="${Math.max(.4, w - .3).toFixed(2)}" height="${h.toFixed(1)}" fill="${ZONES[zoneOf(lvl(s))][2]}"/>`; x += w; }));
     const now = W.isCur && it.day === W.td, b = (mode !== "run" && it.bike) || (mode !== "bike" && it.run), done = L.length && L.every(x => x.st === "done"), miss = L.some(x => x.st === "missed");
-    const lab = b ? TYPES[b.t].l : it.muscu && mode !== "run" ? "muscu" : "repos";
+    const xr = !b && mode === "run" && it.extra.some(a => Charge.RUN_TYPES.has(a.t)), lab = b ? TYPES[b.t].l : xr ? "✓ course" : it.muscu && mode !== "run" ? "muscu" : "repos";
     const svg = T ? `<svg viewBox="0 0 ${Wd} ${H}" preserveAspectRatio="none" aria-hidden="true">${out}</svg>` : "";
     const tip = `${DAYN[it.day]} : ${L.length ? L.map(x => `${x.w.title} (${fmtMin(Math.round(x.w.steps.reduce((a, s) => a + s.d, 0) / 60))})`).join(" + ") : lab}${done ? ", faite" : miss ? ", non faite" : ""}`;
     const inner = `<span class="wsd">${DAYN[it.day].slice(0, 3)}</span><span class="wsc${miss ? " miss" : ""}">${svg}</span><span class="wsl">${done ? "✓ " : ""}${esc(lab)}</span>`;
@@ -1016,6 +1139,7 @@ function bikeStatus(b) {
 function doneSummary(acts) { const a = acts[0], km = acts.reduce((s, x) => s + x.km, 0), mt = acts.reduce((s, x) => s + x.mt, 0); return `${isIndoor(a) ? (a.w ? `${a.w} W · ` : "") : `${nf(km)} km · `}${fmtMin(Math.round(mt / 60))}`; }
 function runStatus(r) {
   if (r.st === "done") return `<span class="stg ok">faite ✓</span>`;
+  if (r.sug) return r.key ? `<span class="stg${r.loose ? " mv" : ""}">séance clé${r.loose ? ", vélo dur à côté" : ""}</span>` : "";
   if (r.st === "missed") return `<span class="stg ko">${r.movedTo != null ? `déplacée à ${dl(r.movedTo)}` : "non faite"}</span>`;
   if (r.moved != null) return `<span class="stg mv">vient de ${dl(r.moved)}</span>`;
   if (r.changed) return `<span class="stg mv">allégée</span>`;
@@ -1028,14 +1152,6 @@ function runTable(w) {
   return `<table class="steps"><tbody>${w.steps.map(s => `<tr><td><i style="background:${col(s.v)}"></i>${s.n ? `${s.n} × ${cleanDur(s.on)}` : cleanDur(s.d)}</td><td>${esc(s.label)}${s.sub ? `<small>${esc(s.sub)}</small>` : ""}</td><td class="tg">${tg(s)}<small>${esc(s.rpe)}</small></td></tr>`).join("")}</tbody></table>`;
 }
 const editable = (W, it) => W.td < 0 || it.day >= W.td;   // jour à venir (ou aujourd'hui)
-// séance clé course de la semaine (sans jour fixe) : affichée le jour où elle est sur la montre, sinon le premier jour conseillé
-function keyChip(W, it) {
-  const K = PS.KW && [PS.KW.cur, PS.KW.next].find(x => x && x.mon === ymd(W.mon));
-  if (!K || K.done || !window.Seances) return "";
-  const st = Seances.status(K.mon, K.w.spec), d = st.k === "ok" && st.date ? st.date : K.days[0];
-  if (d !== ymd(it.date)) return "";
-  return `<button class="wsess" data-gokey="1" style="--tc:${TYPES[K.t].c}"><span class="badge">${TYPES[K.t].l}</span><span class="wt">${esc(K.w.title)}</span><small>séance clé course · ${st.k === "ok" ? "sur ta montre ce jour-là, elle passe au jour conseillé suivant si tu ne la fais pas" : "premier jour conseillé, sans jour fixe"}</small></button>`;
-}
 const addRunBtn = it => `<button class="wadd" data-addrun="${ymd(it.date)}" title="Ajouter une course ce jour-là, même avec du vélo ou de la muscu">+ course</button>`;
 // séance clé course : palier fait (« Réussi / À refaire »), comme le programme FTP du vélo
 function runPal(it) {
@@ -1047,12 +1163,14 @@ function runPal(it) {
 // course structurée : état côté Garmin (ajoutée à la main : elle part sur la montre comme la séance clé de la semaine) et son fichier .fit
 function runWatch(it) {
   const r = it.run; if (!r.w.spec || r.st !== "plan") return "";
-  const st = r.own && window.Seances && ymd(it.date) >= ymd(new Date()) ? Seances.status("own:" + ymd(it.date), r.w.spec) : null;
-  return `<div class="kwline">${st ? `<p class="note">${esc(st.k === "ok" ? `Sur ta montre comme séance du jour, ${st.date === ymd(new Date()) ? "aujourd'hui" : "le " + st.date.slice(8) + "/" + st.date.slice(5, 7)}.` : st.txt)}</p>` : ""}<button class="btn2" data-kfitd="${ymd(it.date)}">Fichier pour la montre (.fit)</button></div>`;
+  const id = r.own ? "own:" + ymd(it.date) : r.key ? ymd(mondayOf(it.date)) : null;
+  const st = id && window.Seances && ymd(it.date) >= ymd(new Date()) ? Seances.status(id, r.w.spec) : null;
+  const on = st && st.k === "ok" ? (st.date === ymd(it.date) ? "Sur ta montre comme séance du jour" + (st.date === ymd(new Date()) ? ", aujourd'hui." : ` le ${st.date.slice(8)}/${st.date.slice(5, 7)}.`) : `Sur ta montre le ${st.date.slice(8)}/${st.date.slice(5, 7)} : elle passe à ce jour-ci au prochain passage du workflow.`) : null;
+  return `<div class="kwline">${st ? `<p class="note">${esc(on || st.txt)}</p>` : ""}<button class="btn2" data-kfitd="${ymd(it.date)}">Fichier pour la montre (.fit)</button></div>`;
 }
 function runDetail(W, it) {
   const r = it.run;
-  let h = `<p class="sg">${esc(r.w.goal)}</p>${runTable(r.w)}<p class="note">≈ ${nf(r.w.km, 1)} km, charge ≈ ${r.w.tss}. ${r.w.key ? `Allures de Daniels d'après ta forme du moment (seuil ${fmtPace(r.w.thr)} /km, carte Séances clés course).` : `Allures calculées sur ton allure seuil (${fmtPace(r.w.thr)} /km) ; footing = ${String(RUN_EASY).replace(".", ",")} × cette allure.`}${r.w.cut ? ` ${esc(r.w.cut.charAt(0).toUpperCase() + r.w.cut.slice(1))}.` : ""}${r.rep ? ` Remplace : ${TYPES[r.rep.t].l.toLowerCase()} de ${fmtMin(r.rep.dur)} au vélo.` : ""}</p>`;
+  let h = `<p class="sg">${esc(r.w.goal)}</p>${runTable(r.w)}<p class="note">≈ ${nf(r.w.km, 1)} km, charge ≈ ${r.w.tss}. Allures de Daniels d'après ton seuil (${fmtPace(r.w.thr)} /km).${r.sug ? ` ${r.key ? `Séance clé de la semaine, placée ce jour-là d'après ton vélo et ta forme${r.loose ? " (pas de jour sans séance dure du vélo à côté : vas-y à la sensation)" : ""}.` : "Sortie de ton palier, placée là d'après ton vélo et ta forme."} Le Plan la recale chaque jour d'après ce que tu fais.` : ""}${r.w.cut ? ` ${esc(r.w.cut.charAt(0).toUpperCase() + r.w.cut.slice(1))}.` : ""}${r.rep ? ` Remplace : ${TYPES[r.rep.t].l.toLowerCase()} de ${fmtMin(r.rep.dur)} au vélo.` : ""}</p>`;
   h += runPal(it) + runWatch(it);
   if (r.st === "done" && r.acts) h += `<div class="ddone">${r.acts.map(a => `<button class="btn2 primary" data-bilan="${a.id}">Bilan : ${esc(a.n)}</button>`).join("")}</div>`;
   if (r.st === "plan" && editable(W, it)) {
@@ -1061,7 +1179,7 @@ function runDetail(W, it) {
       ${LAD(r.t) ? `<select data-ovr="k" aria-label="Palier">${LAD(r.t).map((_, k) => { const e = palLog().filter(x => x.t === r.t && x.k === k).sort((a, c) => a.d < c.d ? -1 : 1).pop();
         return opt(k, r.w.k, Seances.stepL(r.t, k) + (e ? (e.ok ? ` ✓ ${dShort(parseYmd(e.d))}` : ` · à refaire (${dShort(parseYmd(e.d))})`) : "")); }).join("")}</select>` : ""}
       <select data-ovr="dur" aria-label="Durée de la course">${durs.map(d => opt(d, r.dur, fmtMin(d))).join("")}</select>
-      <button class="lnk" data-ovrdel="1">Retirer cette course</button>${r.own && !r.added ? `<button class="lnk" data-ovrreset="1">Revenir au plan</button>` : ""}</div>`;
+      <button class="lnk" data-ovrdel="1"${r.sug ? ` title="La sortie passe à un autre jour possible"` : ""}>${r.sug ? "Pas ce jour-là" : "Retirer cette course"}</button>${r.own && !r.added ? `<button class="lnk" data-ovrreset="1">Revenir au plan</button>` : ""}</div>`;
   }
   return `<div class="wdet" data-d="${it.day}" data-r="1">${h}</div>`;
 }
@@ -1082,14 +1200,14 @@ function renderDay(W, ready) {
   if (W.td < 0 || W.td > 6) return "";
   const it = W.items[W.td], b = it.bike, r = ready.today;
   const morning = it.muscu ? muscuChip(it, W) : it.muscuExtra ? `<span class="mchip done"><b>✓ Muscu</b><small>en plus</small></span>` : muscuAdd(W, it) || `<span class="dnone">Pas de muscu</span>`;
-  const rn = it.run, runBtn = rn ? `<button class="dbk" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}"><span class="badge">${TYPES[rn.t].l}</span><span class="dbt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${fmtMin(rn.dur)}${rn.cool ? " · très facile" : ""} · ≈ ${nf(rn.w.km, 1)} km · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
+  const rn = it.run, runBtn = rn ? `<button class="dbk" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}"><span class="badge">${TYPES[rn.t].l}</span><span class="dbt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${fmtMin(rn.dur)}${rn.sug ? " · quand tu veux" : ""}${rn.cool ? " · très facile" : ""} · ≈ ${nf(rn.w.km, 1)} km · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
   const evening = b ? `<button class="dbk" data-open="${ymd(it.date)}" style="--tc:${TYPES[b.t].c}"><span class="badge">${TYPES[b.t].l}</span><span class="dbt">${esc(b.w.title)}</span><small>${b.st === "done" ? doneSummary(b.acts) : `${fmtMin(b.dur)} · ${placeL(b.place)} · ≈ ${b.w.tss} de charge`}</small>${bikeStatus(b)}</button>`
-    : rn && rn.slot === "alt" ? runBtn : it.extra.length ? `<span class="dnone">Repos prévu · ${it.extra.length} sortie faite</span>` : `<span class="dnone">Repos vélo</span>`;
+    : rn && rn.slot === "alt" && !rn.sug ? runBtn : it.extra.length ? `<span class="dnone">Repos prévu · ${it.extra.length} sortie faite</span>` : `<span class="dnone">Repos vélo</span>`;
   const undoN = (store2.get("planUndo:" + ymd(W.mon)) || []).length;
   const last = rides().filter(isTraining).slice(-1)[0];
   return `<section class="card span6 dayc" id="pDay"><h2>Aujourd'hui <small>${new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}${r != null ? ` · récup ${r}/100` : ""}</small></h2>
     <div class="drow"><span class="dk">Matin</span><div>${morning}</div></div>
-    ${rn && rn.slot === "add" ? `<div class="drow"><span class="dk">Midi</span><div>${runBtn}</div></div>` : !rn ? `<div class="drow"><span class="dk">Course</span><div>${addRunBtn(it)}</div></div>` : ""}
+    ${rn && (rn.slot === "add" || rn.sug) ? `<div class="drow"><span class="dk">${rn.sug ? "Course" : "Midi"}</span><div>${runBtn}</div></div>` : !rn ? `<div class="drow"><span class="dk">Course</span><div>${W.runPlan && W.runPlan.todayWhy ? `<span class="dnone">${W.runPlan.todayNo.charAt(0).toUpperCase() + W.runPlan.todayNo.slice(1)} (${esc(W.runPlan.todayWhy)})</span> ` : ""}${addRunBtn(it)}</div></div>` : ""}
     <div class="drow"><span class="dk">${b && isLong(b.t) ? "Sortie" : "Soir"}</span><div>${evening}</div></div>
     ${W.changes.length ? `<div class="chgh">Ajustements de la semaine</div><ul class="chg">${W.changes.map(x => `<li>${esc(x.text)}${x.id ? ` <button class="lnk" data-undo="${esc(x.id)}">Annuler</button>` : ""}</li>`).join("")}</ul>` : ""}
     ${undoN ? `<button class="lnk small" id="pRedo">Rétablir ${undoN > 1 ? `les ${undoN} ajustements annulés` : "l'ajustement annulé"}</button>` : ""}
@@ -1124,16 +1242,41 @@ ${STEPS[b.t] ? `<select data-ov="k" aria-label="Palier">${palOpts(b.w.k)}</selec
   }
   return `<div class="wdet" data-d="${it.day}">${h}</div>`;
 }
+// phrase-réponse de « Ta semaine course » : aujourd'hui (et pourquoi pas de séance clé), la séance clé, les footings qui restent, le palier
+function runAnswer(W) {
+  const R = W.runPlan, K = R.key, sug = W.items.filter(it => it.run && it.run.sug && it.run.st === "plan"), cur = W.isCur && W.td <= 6;
+  const t = cur ? W.items[W.td] : null, tr = t && t.run && t.run.st !== "missed" ? t.run : null, kIt = sug.find(it => it.run.key);
+  const when = d => cur && d === W.td + 1 ? "demain" : dl(d), out = [];
+  if (cur) {
+    const ran = W.items[W.td].extra.some(a => Charge.RUN_TYPES.has(a.t)) || (tr && tr.st === "done");
+    if (ran) out.push("Aujourd'hui : course faite ✓.");
+    else if (tr && tr.sug) out.push(`Aujourd'hui : ${tr.key ? `séance clé, ${esc(tr.w.title)}` : `footing de ${fmtMin(tr.dur)}, quand tu veux${R.todayWhy ? `, mais ${R.todayNo} (${esc(R.todayWhy)})` : ""}`}.`);
+    else if (tr) out.push(`Aujourd'hui : ${esc(tr.w.title)}, ta course prévue.`);
+    else if (R.todayWhy) out.push(`Aujourd'hui : ${R.todayNo} (${esc(R.todayWhy)}).`);
+    else if (!W.items[W.td].run) out.push("Aujourd'hui : pas de course prévue.");
+  }
+  if (kIt && kIt !== t) out.push(`Séance clé ${when(kIt.day)} : ${esc(kIt.run.w.title)}${kIt.run.loose ? " (pas de jour sans séance dure du vélo à côté)" : ""}.`);
+  else if (K && (K.done || K.act)) out.push("Séance clé de la semaine faite ✓.");
+  else if (K && K.own != null) out.push(`Séance clé : ta course de ${dl(K.own)} en tient lieu.`);
+  // autres courses à venir : footings proposés et courses fixées à la main
+  const foot = W.items.filter(it => it.run && it.run.st === "plan" && !it.run.key && it !== t && (!cur || it.day > W.td));
+  if (foot.length) out.push(`${foot.every(it => it.run.sug) ? "Footings" : "Courses"} : ${foot.map(it => `${when(it.day)} ${it.run.t === "rfoot" ? `${it.run.dur} min` : esc(it.run.w.title)}${it.run.sug ? "" : " (fixée)"}`).join(", ")}.`);
+  if (!out.length) out.push(W.isCur && R.doneN ? "Rien d'autre à faire cette semaine." : "Pas de course à proposer cette semaine.");
+  const head = R.L ? `Palier ${R.L.k + 1} sur ${R.L.of} de ta reprise${R.L.light ? ", semaine allégée" : ""}` : "Entretien";
+  out.push(`${head} : ${fmtMin(R.T)} de course${W.isCur ? R.doneN ? `, ${fmtMin(R.doneMin)} faits` : ", rien de fait encore" : ""}.`);
+  return out.join(" ");
+}
 // mode : "all" (Synthèse : vélo, course et muscu), "bike" (sans aucune course), "run" (course seule)
 function weekRow(W, it, prof, mode = "all") {
   const now = W.isCur && it.day === W.td, past = W.td > it.day, b = mode !== "run" ? it.bike : null, open = !!PS.open[ymd(it.date)];
   const bikeH = b ? `<button class="wsess" data-open="${ymd(it.date)}" style="--tc:${TYPES[b.t].c}" aria-expanded="${open}"><span class="badge">${TYPES[b.t].l}</span><span class="wt">${esc(b.w.title)}</span><small>${b.st === "done" ? doneSummary(b.acts) : `${fmtMin(b.dur)} · ${placeL(b.place)} · ≈ ${b.w.tss} de charge`}</small>${bikeStatus(b)}</button>` : "";
   const extra = it.extra.filter(a => mode === "all" || (mode === "run") === Charge.RUN_TYPES.has(a.t)).map(a => `<button class="wextra" data-bilan="${a.id}"><span>+ ${esc(a.n)}</span><small>${Charge.RUN_TYPES.has(a.t) ? runDone([a]) : doneSummary([a])} · bilan</small></button>`).join("");
   const rn = mode !== "bike" ? it.run : null, openR = !!PS.open[ymd(it.date) + ":r"];
-  const runH = rn ? `<button class="wsess" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}" aria-expanded="${openR}"><span class="badge">${TYPES[rn.t].l}</span><span class="wt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${fmtMin(rn.dur)} · ${rn.slot === "add" ? "midi" : "soir"}${rn.cool ? " · très facile" : ""} · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
+  const runH = rn ? `<button class="wsess" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}" aria-expanded="${openR}"><span class="badge">${TYPES[rn.t].l}</span><span class="wt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${fmtMin(rn.dur)} · ${rn.sug ? "quand tu veux dans la journée" : rn.slot === "add" ? "midi" : "soir"}${rn.cool ? " · très facile" : ""} · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
+  const back = mode !== "bike" && it.runOff && editable(W, it) ? `<button class="wadd" data-ovrback="${ymd(it.date)}" title="Le Plan peut de nouveau y proposer une course">Rendre ce jour au plan</button>` : "";
   return `<div class="wrow${now ? " now" : ""}${past ? " past" : ""}"><div class="wday"><b>${DAYN[it.day].slice(0, 3)}</b><span>${it.date.getDate()} ${it.date.toLocaleDateString("fr-FR", { month: "short" })}</span></div>
     ${mode === "run" ? "" : `<div class="wmus">${it.muscu ? muscuChip(it, W) : it.muscuExtra ? `<span class="mchip done"><b>✓ Muscu</b><small>en plus</small></span>` : muscuAdd(W, it)}</div>`}
-    <div class="wbike">${bikeH}${runH}${extra}${mode !== "bike" ? keyChip(W, it) : ""}${!b && !rn && !extra ? `<span class="wrest">${mode === "run" ? "Pas de course" : `Repos vélo${it.bikeOff ? " (séance supprimée)" : ""}`}</span>` : ""}${mode === "run" || !editable(W, it) ? "" : it.bikeOff ? `<button class="wadd" data-ovbback="${ymd(it.date)}">Remettre la séance vélo</button>` : !b ? `<button class="wadd" data-addbike="${ymd(it.date)}" title="Ajouter une séance vélo ce jour-là">+ vélo</button>` : ""}${mode !== "bike" && !rn && editable(W, it) ? addRunBtn(it) : ""}</div></div>${open && b ? detailHtml(W, it, prof) : ""}${openR && rn ? runDetail(W, it) : ""}`;
+    <div class="wbike">${bikeH}${runH}${extra}${!b && !rn && !extra ? `<span class="wrest">${mode === "run" ? "Pas de course" : `Repos vélo${it.bikeOff ? " (séance supprimée)" : ""}`}</span>` : ""}${mode === "run" || !editable(W, it) ? "" : it.bikeOff ? `<button class="wadd" data-ovbback="${ymd(it.date)}">Remettre la séance vélo</button>` : !b ? `<button class="wadd" data-addbike="${ymd(it.date)}" title="Ajouter une séance vélo ce jour-là">+ vélo</button>` : ""}${mode !== "bike" && !rn && editable(W, it) ? addRunBtn(it) : ""}${back}</div></div>${open && b ? detailHtml(W, it, prof) : ""}${openR && rn ? runDetail(W, it) : ""}`;
 }
 // semaine en cours : les jours déjà passés tiennent en une ligne (« Lun → jeu : 4 séances faites »), dépliable ;
 // dépliés d'office si l'un d'eux a son détail ouvert
@@ -1162,13 +1305,14 @@ function renderWeek(W, prof, mode = "all") {
   const cyc = ph.final ? "Semaine finale" : ph.out ? "Hors plan" : `Bloc ${ph.block} · semaine ${ph.wk}/4${ph.deload ? " (allégée)" : ""}`;
   const sel = `<span class="wsel"><button class="chip" data-w="0" aria-pressed="${+W.mon === +thisMon}">Cette semaine</button><button class="chip" data-w="7" aria-pressed="${+W.mon === +addDays(thisMon, 7)}">Semaine prochaine</button></span>`;
   if (mode === "run") {
-    const runs = W.items.filter(it => it.run && it.run.st !== "missed"), doneN = W.items.filter(it => it.run && it.run.st === "done").length + W.items.reduce((n, it) => n + it.extra.filter(a => Charge.RUN_TYPES.has(a.t)).length, 0);
-    const ans = runs.length ? `${runs.length} course${runs.length > 1 ? "s" : ""} prévue${runs.length > 1 ? "s" : ""} ${W.isCur ? "cette semaine" : "la semaine prochaine"} (≈ ${plannedT} de charge)${W.isCur ? `, ${doneN} faite${doneN > 1 ? "s" : ""}` : ""}.` : W.isCur && doneN ? `${doneN} course${doneN > 1 ? "s" : ""} faite${doneN > 1 ? "s" : ""} cette semaine, aucune autre prévue.` : "Aucune course prévue : cours quand ça t'arrange.";
+    const R = W.runPlan, runs = W.items.filter(it => it.run && it.run.st !== "missed"), doneN = W.items.filter(it => it.run && it.run.st === "done").length + W.items.reduce((n, it) => n + it.extra.filter(a => Charge.RUN_TYPES.has(a.t)).length, 0);
+    const ans = R ? runAnswer(W) : runs.length ? `${runs.length} course${runs.length > 1 ? "s" : ""} prévue${runs.length > 1 ? "s" : ""} ${W.isCur ? "cette semaine" : "la semaine prochaine"} (≈ ${plannedT} de charge)${W.isCur ? `, ${doneN} faite${doneN > 1 ? "s" : ""}` : ""}.` : W.isCur && doneN ? `${doneN} course${doneN > 1 ? "s" : ""} faite${doneN > 1 ? "s" : ""} cette semaine, aucune autre prévue.` : "Aucune course prévue : cours quand ça t'arrange.";
+    const notes = R && R.notes.length ? `<p class="pnote">${R.notes.map(esc).join(" ")}</p>` : "";
     return `<section class="card span12 wkc" id="pWeek"><h2>Ta semaine course <small>${W.isCur ? `${doneT} de charge faits` : "aperçu"}</small>${sel}</h2>
-    <p class="tdmsg">${ans}</p>
-    <p class="pnote">La séance clé de la semaine n'a pas de jour fixe (carte ci-dessous) ; le reste, ce sont des footings quand tu veux. « + course » en prévoit une un jour précis : une séance structurée part aussi sur ta montre.</p>
+    <p class="tdmsg">${ans}</p>${notes}
     ${weekStrip(W, "run")}
-    <div class="wk wkrun">${pastFold(W, prof, "run")}</div></section>`;
+    <div class="wk wkrun">${pastFold(W, prof, "run")}</div>
+    <p class="note">Les sorties sont proposées d'après ton vélo et ta forme du matin, et recalées chaque jour sur ce que tu as fait : une course faite n'importe quel jour compte. « Pas ce jour-là » dans le détail d'une sortie la décale ; « + course » en fixe une toi-même.</p></section>`;
   }
   const mw = W.items.filter(it => it.bike && it.bike.place === "mw" && it.bike.st === "plan" && (W.td < 0 || it.day >= W.td));
   return `<section class="card span12 wkc" id="pWeek"><h2>${mode === "bike" ? "Ta semaine vélo" : "La semaine"} <small>${cyc} · ≈ ${plannedT} de charge prévus${W.isCur ? ` · ${doneT} faits` : ""}</small>${sel}</h2>
@@ -1229,7 +1373,11 @@ const AFY = { "<30": [4.95, 5.77], "30-39": [4.3, 5.59], "40-49": [4, 4.88], "50
 // ------------------------------------------------------------------ Logique de page
 // Plus de jours de course ni de courses placées par le Plan (demande de Nathan du 24/11/2026 : « trop restrictif ») : la course se fait quand il veut,
 // la séance clé de la semaine n'a pas de jour (weekKey). Le moteur de placement (placeRuns, runAdjust) reste testé mais n'est plus appelé ici.
-function ctxFor(mon, form, ready) { return { form, ready, prev: prevCtx(mon), rc: null, noRuns: true }; }
+// courses proposées par runPlan (sugRuns) ; nuit d'aujourd'hui (VFC et sa zone) pour la séance clé du jour
+function ctxFor(mon, form, ready) {
+  const k = ymd(new Date()), D = (window.Recup && Recup.days) || [], n = D.length && D[D.length - 1].d === k ? D[D.length - 1] : null;
+  return { form, ready, prev: prevCtx(mon), rc: null, noRuns: true, sugRuns: true, night: n ? { hrv: n.hrv, hrvLo: n.hrvLo, hrvUp: n.hrvUp } : null };
+}
 // allures des séances clés course (seances.js) : réglage à la main, sinon 10 km prédit par Garmin, sinon seuil Garmin ; km par semaine (4 dernières)
 function runKeyCtx() {
   if (!window.Seances) return {};
@@ -1324,39 +1472,16 @@ function setKeyLog(w, t, d, ok) {
 const keySkip = () => { const L = store2.get("keySkip"); return Array.isArray(L) ? L.filter(x => /^\d{4}-\d\d-\d\d$/.test(x)) : []; };
 function setKeySkip(mon, on) { const L = keySkip().filter(x => x !== mon); if (on) L.push(mon); store2.set("keySkip", L.sort().slice(-20)); }
 function weekKey(W) {
-  if (!window.Seances || !W) return null;
-  if (keySkip().includes(ymd(W.mon))) return null;
-  const mon = W.mon, X = window.Reprise && Reprise._, wk = d => ymd(addDays(mon, d));
-  if (X && ymd(mon) < X.START) return null;
-  const L = ladderFor(S.all || [], mon);
-  let t, dur = null;
-  if (L) { if (!L.key) return null;
-    t = L.key; const gap = d => Math.abs(d - L.keyDur); dur = L.durs.reduce((b, d) => gap(d) < gap(b) || (gap(d) === gap(b) && d < b) ? d : b, L.durs[0]); }
-  else { if (W.ph.deload) return null; t = KEY_AFTER[Math.round(mon.getTime() / (7 * 864e5)) % 2]; }
-  const k = LAD(t) ? palFor(t, mon) : null;
-  if (dur == null) dur = LAD(t) ? Seances.fullMin(t, k) : 40;
-  const w = buildRun(t, dur, Charge.params().runPace, { ...runKeyCtx(), k });
-  // jours conseillés : à partir d'aujourd'hui (demain après 20 h)
-  const F = weekFacts(mon), ftp = profile().ftp, now = new Date(), from = ymd(now.getHours() >= 20 ? addDays(now, 1) : now);
-  // jour dur : séance dure prévue (vélo, jambes), repos imposé après une grosse journée (R4), ou grosse séance faite ; le dimanche d'avant compte
-  // pour le lundi (relecture du 24/11/2026 : après 5 h de vélo le dimanche, la séance clé était conseillée le lundi)
-  const pace = Charge.params().runPace, doneHard = (acts, date) => acts.some(a => (RIDE_TYPES.has(a.t) && (hardRide(a, ftp) || a.mt >= 3 * 3600)) || (Charge.RUN_TYPES.has(a.t) && hardRun(a, pace)))
-    || Charge.dayLoad(date) >= BIG_DAY.load;
-  const hard = d => { if (d === -1) { const ps = addDays(mon, -1); return doneHard((S.all || []).filter(a => a.d.slice(0, 10) === ymd(ps)), ps); }
-    if (d < 0 || d > 6) return false; const it = W.items[d], b = it.bike;
-    return !!((b && b.st !== "missed" && (isKey(b.t) || isLong(b.t) || b.t === "grp" || b.t.startsWith("test") || b.rest)) || (it.muscu && it.muscu.s === "legs" && it.muscu.st !== "missed")
-      || doneHard(F[d].rides.concat(F[d].runs), addDays(mon, d))); };
-  const why = d => { const it = W.items[d], b = it.bike; return b && b.rest ? "repos après une grosse journée" : b && (isKey(b.t) || b.t === "grp" || b.t.startsWith("test")) ? b.w.title.split(" · ")[0].toLowerCase() : b && isLong(b.t) ? "sortie longue" : it.muscu && it.muscu.s === "legs" ? "jambes" : "grosse séance faite"; };
-  const near = TYPES[t].hard, free = d => !hard(d) && !(near && (hard(d - 1) || hard(d + 1)));
-  const rest = [0, 1, 2, 3, 4, 5, 6].filter(d => wk(d) >= from);
-  let days = rest.filter(free), loose = false;
-  if (!days.length) { days = rest.filter(d => !hard(d)); loose = days.length > 0; }
-  const hd = [0, 1, 2, 3, 4, 5, 6].filter(hard), avoid = hd.length ? `Jours durs de ta semaine : ${hd.map(d => `${DAYN[d].toLowerCase()} (${why(d)})`).join(", ")}${near ? " : la séance clé n'y va pas, ni la veille ni le lendemain." : " : la séance clé n'y va pas."}` : "";
-  // faite ?
-  const e = keyLog().find(x => x.w === ymd(mon)), runs = F.flatMap((f, d) => f.runs.map(a => ({ a, d }))).filter(x => x.a.mt >= 1200);
-  const lastRun = runs.length ? runs[runs.length - 1] : null;
-  return { mon: ymd(mon), t, k, dur, w, days: days.map(wk), loose, avoid, done: e ? { d: e.d, ok: e.ok } : null,
-    run: lastRun ? { d: wk(lastRun.d), label: `course de ${DAYN[lastRun.d].toLowerCase()}, ${nf(lastRun.a.km, 1)} km` } : null };
+  const R = W && W.runPlan, K = R && R.key;
+  if (!window.Seances || !K) return null;
+  const mon = W.mon, wk = d => ymd(addDays(mon, d)), it = K.d != null ? W.items[K.d] : null, t = K.done || K.act || K.own != null ? K.base : K.t;
+  const w = it && it.run && it.run.w ? it.run.w : buildRun(t, K.dur, Charge.params().runPace, { ...runKeyCtx(), k: t === K.base ? K.k : null });
+  const why = d => { const x = W.items[d], b = x.bike; return b && b.rest ? "repos après une grosse journée" : b && (isKey(b.t) || b.t === "grp" || b.t.startsWith("test")) ? b.w.title.split(" · ")[0].toLowerCase() : b && isLong(b.t) ? "sortie longue" : x.muscu && x.muscu.s === "legs" ? "jambes" : "grosse séance faite"; };
+  const near = TYPES[t].hard, avoid = R.hd.length ? `Jours durs de ta semaine : ${R.hd.map(d => `${DAYN[d].toLowerCase()} (${why(d)})`).join(", ")}${near ? " : la séance clé n'y va pas, ni le lendemain." : " : la séance clé n'y va pas."}` : "";
+  // course qui a servi de séance clé (reconnue à son nom ou à son allure), sinon la dernière de la semaine : « Réussie / À refaire »
+  const F = weekFacts(mon), rs = F.flatMap((f, d) => f.runs.map(a => ({ a, d }))), A = K.act || (rs.length ? rs[rs.length - 1] : null);
+  return { mon: ymd(mon), t, base: K.base, k: t === K.base ? K.k : null, dur: K.dur, w, d: K.d != null ? wk(K.d) : null, days: K.days.map(wk), loose: K.loose, down: K.down, avoid, why: R.todayWhy ? `${R.todayNo} aujourd'hui : ${R.todayWhy}` : "",
+    done: K.done, act: !!K.act, own: K.own != null ? wk(K.own) : null, run: A ? { d: wk(A.d), label: `${A.a.n ? A.a.n.replace(/^.* - /, "") + ", " : ""}${DAYN[A.d].toLowerCase()}, ${nf(A.a.km, 1)} km` } : null };
 }
 // séances clés de la semaine en cours et de la suivante (aperçu), déposées pour la montre
 function keyWeeks(Wc) {
@@ -1442,7 +1567,7 @@ function bind(c, prof) {
     if (f >= 100 && f <= 600 && d) { c.goal = { ftp: Math.round(f), vo2: v >= 30 && v <= 90 ? v : c.goal.vo2, date: d }; saveCfg(c); PS.goalEdit = false; render(); } };
   box.querySelectorAll("[data-w]").forEach(b => b.onclick = () => { PS.mon = addDays(mondayOf(new Date()), +b.dataset.w); render(); });
   box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const k = b.dataset.open, d = parseYmd(k.slice(0, 10)), mon = mondayOf(d), isR = k.endsWith(":r");
-    const inDay = !!b.closest(".dayc, .wstrip");   // carte Aujourd'hui et bande de la semaine : ouvre et fait défiler jusqu'au détail
+    const inDay = !!b.closest(".dayc, .wstrip, .keyrun");   // carte Aujourd'hui et bande de la semaine : ouvre et fait défiler jusqu'au détail
     if (+mon !== +PS.mon) { PS.mon = mon; PS.open = {}; }
     PS.open[k] = inDay ? true : !PS.open[k]; render();
     if (inDay) setTimeout(() => document.querySelector(`.wdet[data-d="${dayIndex(d, mon)}"]${isR ? "[data-r]" : ":not([data-r])"}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 30); });
@@ -1493,6 +1618,7 @@ function bind(c, prof) {
   box.querySelectorAll("[data-kfit]").forEach(b => b.onclick = () => { const [t, k] = b.dataset.kfit.split(":"), w = buildRun(t, Seances.fullMin(t, +k), Charge.params().runPace, { ...runKeyCtx(), k: +k }); if (w && w.spec) Seances.download(w.spec); });
   box.querySelectorAll("[data-ovrdel]").forEach(b => b.onclick = () => { const date = b.closest(".dmod").dataset.date; ovRun(date, o => { o.run = 0; }); delete PS.open[date + ":r"]; render(); });
   box.querySelectorAll("[data-ovrreset]").forEach(b => b.onclick = () => { ovRun(b.closest(".dmod").dataset.date, o => { delete o.run; }); render(); });
+  box.querySelectorAll("[data-ovrback]").forEach(b => b.onclick = () => { ovRun(b.dataset.ovrback, o => { delete o.run; }); render(); });
   box.querySelectorAll("[data-past]").forEach(b => b.onclick = () => { PS.past = b.dataset.past === "1"; if (!PS.past) Object.keys(PS.open).forEach(k => { if (k < ymd(new Date())) delete PS.open[k]; }); render(); });
   const pa = box.querySelector(".pgall"); if (pa) pa.ontoggle = () => { PS.pgAll = pa.open; };
 }

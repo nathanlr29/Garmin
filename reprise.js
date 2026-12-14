@@ -88,22 +88,12 @@
     const now = o.now || Date.now(), P = progress(o.acts, new Date(now)), mon = mondayOf(now);
     const k = P.started ? P.k : 0, done = P.started ? weekRuns(o.acts, mon) : [];
     const W = week(k, done, P.started ? longCap(o.acts, now) : LADDER[0][2]);
-    // pas de jour fixe (demande du 24/11/2026) : on court quand ça arrange ; seule règle de calendrier, pas deux jours de suite en début de reprise
-    const left = W.left.length, splitTxt = P.started && left && k < SPLIT_FROM ? ` Pas deux jours de suite jusqu'au palier ${SPLIT_FROM + 1}.` : "";
-    const slotTxt = P.started && left ? `<p class="note">Cours quand ça t'arrange (trajet du matin, midi ou soir), il n'y a pas de jour fixe.${splitTxt}</p>` : "";
     const cells = LADDER.map((L, i) => `<span class="${P.started && i < k ? "ok" : i === k ? "cur" : ""}" title="${list(L.map(String))} min">${P.started && i < k ? "✓ " : ""}#${i + 1}<small>${km(sum(L))} km${LIGHT.has(i) ? " · allégée" : ""}</small></span>`).join("");
-    // la séance clé de la semaine prend la sortie la plus proche de 40 min (KEY_DUR), comme dans la carte Séances clés course
-    const kt = P.started && KEYS[k], gap = m => Math.abs(m - KEY_DUR), sorted = W.rows.slice().sort((a, b) => a.min - b.min);
-    const ki = kt ? sorted.reduce((bi, r, i) => gap(r.min) < gap(sorted[bi].min) ? i : bi, 0) : -1;
-    const rows = sorted.map((r, i) => `<li class="${r.done != null ? "ok" : ""}"><b>${r.min} min</b> ${i === ki ? `séance clé : ${{ rstrides: "footing + lignes droites", rhill: "côtes", rthr: "seuil", rvo2: "VO2max" }[kt]}` : "footing facile"}${r.done != null ? ` · fait (${r.done} min)` : ""}</li>`).join("");
     return `<section class="card span12 pgram reprise" id="pRun"><h2>Ta reprise course <small>${LADDER.length} paliers d'une semaine</small></h2>
       <p class="tdmsg">${answer(P, W, now)}</p>
-      <ul class="rpw">${rows}</ul>
       ${W.capped && P.started ? `<p class="note">La plus longue est ramenée à ${Math.max(...W.rows.map(r => r.min))} min : jamais plus de ${LONG.plus} min au-dessus de ta plus longue sortie des ${LONG.days} derniers jours.</p>` : ""}
-      ${slotTxt}
       <details class="pgall"><summary>Voir tous les paliers</summary><div class="pgsteps">${cells}</div></details>
-      ${KEYS[k] && P.started ? `<p class="note">La séance clé remplace un footing, le jour que tu veux : détail, jours conseillés et envoi sur la montre dans la carte Séances clés course.</p>` : ""}
-      <p class="note">Footings où tu parles, sous 150 bpm environ. Séance clé à partir du palier 5, une par semaine au plus, jamais en semaine allégée. Chemins et piste d'abord, foulée un peu plus courte. Mollets et releveurs 2 fois par semaine en muscu (3 × 15 montées sur pointes lentes, 3 × 30 s sur les talons). Tibia douloureux au-dessus de 2/10 : saute la sortie, le programme redescendra tout seul. Le palier suivant vient avec 90 % des minutes de la semaine ; moins de 50 %, un palier en arrière.</p></section>`;
+      <p class="note">Les sorties du palier sont placées dans « Ta semaine course », plus haut. Footings où tu parles, sous 150 bpm environ. Pas deux jours de course de suite jusqu'au palier ${SPLIT_FROM + 1}. Séance clé à partir du palier 5, une par semaine au plus, jamais en semaine allégée. Chemins et piste d'abord, foulée un peu plus courte. Mollets et releveurs 2 fois par semaine en muscu (3 × 15 montées sur pointes lentes, 3 × 30 s sur les talons). Tibia douloureux au-dessus de 2/10 : saute la sortie, le programme redescendra tout seul. Le palier suivant vient avec 90 % des minutes de la semaine ; moins de 50 %, un palier en arrière.</p></section>`;
   }
 
   window.Reprise = { html, _: { START, LADDER, LIGHT, RULE, LONG, SPLIT_FROM, KEYS, KEY_DUR, nextKey, weekRuns, progress, longCap, week, answer, mondayOf } };
