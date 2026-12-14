@@ -87,18 +87,25 @@ const FOLD = "fold:";
 const CHEV = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function foldBind(root = document) {
   root.querySelectorAll("[data-fold]").forEach(card => {
-    if (card.dataset.fbound) return; card.dataset.fbound = "1";
-    const k = FOLD + card.dataset.fold, saved = store.get(k), h = card.querySelector(":scope > h2"); if (!h) return;
-    const set = o => { card.classList.toggle("open", o); btn.setAttribute("aria-expanded", String(o)); btn.setAttribute("aria-label", o ? "Replier" : "Afficher le détail"); };
-    const btn = document.createElement("button"); btn.type = "button"; btn.className = "fold-btn"; btn.innerHTML = CHEV;
-    card.classList.add("fold"); h.appendChild(btn); set(saved == null ? card.hasAttribute("data-fold-open") : saved === "1");
+    const h = card.querySelector(":scope > h2"); if (!h || h.querySelector(":scope > .fold-btn")) return;
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "fold-btn"; btn.innerHTML = CHEV; h.appendChild(btn);
+    // carte redessinée (innerHTML) : le bouton revient, l'état et l'écouteur restent
+    if (card.dataset.fbound) return foldSet(card, card.classList.contains("open"));
+    card.dataset.fbound = "1"; card.classList.add("fold");
+    const k = FOLD + card.dataset.fold, saved = store.get(k);
+    foldSet(card, saved == null ? card.hasAttribute("data-fold-open") : saved === "1");
     card.addEventListener("click", e => {
       const head = e.target.closest(".fold > h2, .fold > .rans, .fold > .syans, .fold > .fold-keep");
-      if (!head || head.parentElement !== card || (e.target.closest("a, input, select, label, button") && !e.target.closest(".fold-btn"))) return;
-      const o = !card.classList.contains("open"); set(o); store.set(k, o ? "1" : "0");
+      if (!head || head.parentElement !== card || (e.target.closest("a, input, select, label, button, summary, details") && !e.target.closest(".fold-btn"))) return;
+      const o = !card.classList.contains("open"); foldSet(card, o); store.set(k, o ? "1" : "0");
       card.dispatchEvent(new CustomEvent("fold", { detail: o }));
     });
   });
+}
+function foldSet(card, o) {
+  card.classList.toggle("open", o);
+  const b = card.querySelector(":scope > h2 > .fold-btn"); if (!b) return;
+  b.setAttribute("aria-expanded", String(o)); b.setAttribute("aria-label", o ? "Replier" : "Afficher le détail");
 }
 const foldReset = () => { try { Object.keys(localStorage).filter(k => k.startsWith(FOLD)).forEach(k => localStorage.removeItem(k)); } catch (e) {} };
 // toute carte repliable ajoutée à la page est branchée d'elle-même (les onglets redessinent leur contenu à chaque ouverture)

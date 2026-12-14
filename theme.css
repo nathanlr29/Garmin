@@ -160,6 +160,8 @@ h1{font:italic 800 clamp(30px,6vw,40px)/1 var(--font-num);letter-spacing:-.01em;
 .fold:not(.open) > .rans,.fold:not(.open) > .syans,.fold:not(.open) > .fold-keep{margin-bottom:0}
 .fold:not(.open) > .rans,.fold:not(.open) > .syans{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .fold:not(.open) > h2:only-child,.fold:not(.open) > h2:last-child{margin-bottom:0}
+.afk{font-size:15px;margin:-6px 0 12px}
+.afk b{font-weight:700}
 /* titre de groupe au-dessus d'une série de cartes repliées */
 .grouph{grid-column:1/-1;font:700 13.5px/1.3 var(--font-ui);color:var(--muted);margin:14px 2px -2px;display:flex;gap:8px;align-items:baseline}
 .grouph small{font-weight:400}

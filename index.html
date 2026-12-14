@@ -147,17 +147,17 @@ function render(){
   <div class="grid">
     <section class="card hud hero span12" id="hero"></section>
     <section class="span12"><div class="tiles" id="tiles"></div></section>
-    <section class="card span12" id="chain"${runMode()?" hidden":""}></section>
-    <section class="card span8"><h2>Kilomètres cumulés</h2><div id="cum"></div></section>
-    <section class="card span4"><h2>Records ${Y}</h2><div class="records" id="records"></div></section>${runMode()?`
+    <section class="card span12"><h2>Dernières sorties <small>un toucher ouvre le bilan</small></h2><div class="rides" id="rides"></div></section>${runMode()?`
     <section class="card span12 progc" id="progCourse"><h2>Progression course <small>chronos, efficacité, allure seuil, reprise</small></h2><div id="progCourseBody"></div></section>`:""}
-    <section class="card span12"><h2>Le saviez-tu ? <button class="btn" id="shuffle">Autres anecdotes</button></h2><div class="facts" id="facts"></div></section>
-    <section class="card span6"><h2>Par mois <span class="legend"><span><i style="background:var(--accent)"></i>${Y}</span><span><i style="background:var(--ghost)"></i>${Y-1}</span></span></h2><div id="months"></div></section>
-    <section class="card span6"><h2>Habitudes</h2><div id="habits"></div></section>
-    <section class="card span12"><h2>Calendrier ${Y} <small id="heatInfo"></small></h2><div class="heatwrap" id="heatwrap"><div id="heat"></div></div>
+    <section class="card span8"><h2>Kilomètres cumulés</h2><div id="cum"></div></section>
+    <section class="card span4"><h2>Records ${Y}</h2><div class="records" id="records"></div></section>
+    <h3 class="grouph">Pour le plaisir des chiffres <small>touche un titre pour déplier</small></h3>
+    <section class="card span6" data-fold="aMonths"><h2>Par mois <span class="legend"><span><i style="background:var(--accent)"></i>${Y}</span><span><i style="background:var(--ghost)"></i>${Y-1}</span></span></h2><p class="fold-keep afk" id="monthsAns"></p><div id="months"></div></section>
+    <section class="card span6" data-fold="aHabits"><h2>Habitudes</h2><p class="fold-keep afk" id="habitsAns"></p><div id="habits"></div></section>
+    <section class="card span12" data-fold="aHeat"><h2>Calendrier ${Y} <small id="heatInfo"></small></h2><div class="heatwrap" id="heatwrap"><div id="heat"></div></div>
       <div class="heatlegend">moins <span style="background:var(--h0)"></span><span style="background:var(--h1)"></span><span style="background:var(--h2)"></span><span style="background:var(--h3)"></span><span style="background:var(--h4)"></span><span style="background:var(--h5)"></span> plus</div></section>
-    <section class="card span12"><h2>Dernières sorties</h2><div class="rides" id="rides"></div></section>
-    <section class="card span12"><h2>Toutes les années</h2><div id="years-table"></div></section>
+    <section class="card span12" data-fold="aFacts"><h2>Le saviez-tu ? <button class="btn" id="shuffle">Autres anecdotes</button></h2><div class="facts" id="facts"></div></section>
+    <section class="card span12" data-fold="aYears"><h2>Toutes les années</h2><p class="fold-keep afk" id="yearsAns"></p><div id="years-table"></div></section>
   </div>`;
 
   renderHero(acts,km,prevSameDate,isCur,todayIdx,Y,prev);
@@ -170,9 +170,20 @@ function render(){
   renderHeat(cur.daily,Y,isCur,todayIdx,acts);
   renderRides();
   renderYears();
-  if(!runMode()) window.Chain?.render();   // graissage de chaîne : propre au vélo
-  else window.Course?.render(document.getElementById("progCourseBody"));
+  renderFoldAnswers(acts,Y);
+  if(runMode()) window.Course?.render(document.getElementById("progCourseBody"));   // le graissage de chaîne est dans l'onglet Sortie
   document.getElementById("shuffle").onclick=()=>{S.factSeed++;renderFacts(acts,Y,isCur,todayIdx)};
+}
+
+// une phrase sous le titre des cartes repliées (« Pour le plaisir des chiffres ») : ce qu'on y lit en premier
+function renderFoldAnswers(acts,Y){
+  const run=runMode(), u=run?"km à pied":"km", by=(f,n)=>{const v=new Array(n).fill(0);for(const a of acts)v[f(a)]+=a.km;return v};
+  const m=by(a=>a.dt.getMonth(),12), mi=m.indexOf(Math.max(...m)), d=by(a=>wd(a.dt),7), di=d.indexOf(Math.max(...d)), tot=sum(acts,a=>a.km);
+  const set=(id,t)=>{const el=document.getElementById(id);if(el)el.innerHTML=t};
+  set("monthsAns",tot?`Ton plus gros mois : <b>${MONTHS_FULL[mi]}</b>, ${nf(m[mi])} ${u}.`:"Rien cette année pour l'instant.");
+  set("habitsAns",tot?`Ton jour préféré : <b>le ${DAYS_FULL[di]}</b>, ${nf(d[di]/tot*100)} % des ${u}.`:"");
+  const ys=S.years.map(y=>[y,sum(S.all.filter(a=>(SPORTS.find(s=>s.id===S.sport)||SPORTS[0]).f(a)&&a.dt.getFullYear()===y),a=>a.km)]).filter(x=>x[1]>0);
+  set("yearsAns",ys.length?ys.map(([y,k])=>`${y} : <b>${nf(k)}</b> ${u}`).join(" · "):"");
 }
 
 function renderUpdated(){
@@ -569,7 +580,8 @@ function rideHtml(a){
 }
 function renderRides(){
   const sp=SPORTS.find(s=>s.id===S.sport)||SPORTS[0];
-  const L=S.all.filter(sp.f).slice(innerWidth<520?-5:-10).reverse();
+  // un enregistrement vide (0 km, moins d'une minute : démarré par erreur) n'a rien à montrer ici ; il reste compté ailleurs
+  const L=S.all.filter(a=>sp.f(a)&&!(a.km<.1&&(a.mt||0)<60)).slice(innerWidth<520?-5:-10).reverse();
   document.getElementById("rides").innerHTML=L.map(rideHtml).join("")||`<div class="empty">Aucune sortie</div>`;
 }
 

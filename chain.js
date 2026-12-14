@@ -1,5 +1,5 @@
 "use strict";
-// Carte « Chaîne » (onglet Vélo) : km dehors depuis le dernier graissage (Squirt) et sorties sous la pluie.
+// Carte « Chaîne » (onglet Sortie : on la voit en préparant la sortie) : km dehors depuis le dernier graissage (Squirt) et sorties sous la pluie.
 (() => {
 const K_LUBE = "chainLube", K_KM = "chainKm", K_KM_AT = "chainKmAt";
 const MIN_RIDE = 1800;  // moins de 30 min = trajet avec le vélo du taff, pas le vélo de route

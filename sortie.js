@@ -355,6 +355,7 @@ function shell() {
         <section class="card span12"><h2>Météo au fil de la sortie</h2><div id="soTimeline"></div></section>
       </div>
     </div>
+    <section class="card span12" id="chain"></section>
   </div>`;
 }
 function renderLoad() {
@@ -1712,6 +1713,7 @@ async function open() {
   renderLoad();
   $("soBody").hidden = !SO.route;
   if (SO.route) compute();
+  window.Chain?.render();   // graissage de chaîne : préparer le vélo avant de partir
 }
 window.Sortie = { open, _parse: parseGPX, _profile: profile, _climbs: climbs, _gpx: toGPX, _spurs: spurs, _cutSpurs: cutSpurs, _dbl: dblShare, _nutSuggest: nutSuggest, _nutSchedule: nutSchedule, _nutG: nutG, _nutAnswer: nutAnswer, _windAgree: windAgree, _altAt: altAt, _brfStrict: BRF_STRICT, _brf: BRF, _abShort: abShort, _abAnswer: abAnswer, _viaInsert: viaInsert, _ignSig: ignSig, _join: joinRoutes, _overlap: overlapShare };
 let rt, lw = innerWidth; addEventListener("resize", () => { if (innerWidth === lw) return; lw = innerWidth; clearTimeout(rt); rt = setTimeout(() => { if (window.Nav?.curTab() === "sortie" && SO.res) renderProfile(SO.res); }, 200); });
