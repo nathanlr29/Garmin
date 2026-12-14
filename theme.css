@@ -102,8 +102,17 @@ a{color:var(--accent-ink)}
   body{padding-bottom:calc(var(--bar-h) + var(--bar-gap) + 14px)}
 }
 
+/* bouton Réglages (nav.js) : à droite de la barre, après « Entraîneur » s'il est là */
+.setbtn{margin-left:auto;align-self:center;flex:0 0 auto;width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:50%;cursor:pointer}
+.setbtn:hover{color:var(--ink);border-color:var(--ghost)}
+.setbtn svg{width:20px;height:20px}
+.iabtn + .setbtn{margin-left:8px}
+@media (max-width:720px){.setbtn{width:34px;height:34px}}
+
 /* ------------------------------------------------------------------ En-tête de page */
 .wrap{max-width:1120px;margin:0 auto;padding:22px 16px 40px}
+/* le hash d'un onglet (#plan) est aussi l'id de son panneau : sans cette marge, le navigateur sautait au panneau et cachait le titre */
+.wrap > main{scroll-margin-top:100vh}
 .pagehead{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
 .pagetitle{min-width:0}
 h1{font:italic 800 clamp(30px,6vw,40px)/1 var(--font-num);letter-spacing:-.01em;color:var(--ink)}
@@ -134,6 +143,38 @@ h1{font:italic 800 clamp(30px,6vw,40px)/1 var(--font-num);letter-spacing:-.01em;
   .grid>.card,.grid>section>.tiles,.grid>section>.crtiles{margin-left:-16px;margin-right:-16px;border-radius:0;border-left:0;border-right:0}
   .card{padding:16px}
 }
+
+/* Cartes repliables (nav.js, data-fold) : titre + phrase-réponse visibles, le détail se replie.
+   Replié = hauteur nulle et invisible, mais mis en page : les graphes gardent leur largeur. */
+.fold > h2{cursor:pointer;-webkit-user-select:none;user-select:none}
+.fold > .rans,.fold > .syans,.fold > .fold-keep{cursor:pointer}
+.fold{position:relative}
+.fold > h2{padding-right:40px}
+.fold-btn{position:absolute;top:14px;right:14px;width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--raised);color:var(--muted);cursor:pointer;transition:transform .2s}
+.fold-btn svg{width:20px;height:20px}
+.fold-btn:hover{color:var(--ink)}
+.fold.open > h2 > .fold-btn{transform:rotate(180deg)}
+.fold:not(.open) > :not(h2):not(.rans):not(.syans):not(.fold-keep){height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;visibility:hidden}
+.fold:not(.open){align-self:start}
+.fold:not(.open) > h2{margin-bottom:4px}
+.fold:not(.open) > .rans,.fold:not(.open) > .syans,.fold:not(.open) > .fold-keep{margin-bottom:0}
+.fold:not(.open) > .rans,.fold:not(.open) > .syans{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.fold:not(.open) > h2:only-child,.fold:not(.open) > h2:last-child{margin-bottom:0}
+/* titre de groupe au-dessus d'une série de cartes repliées */
+.grouph{grid-column:1/-1;font:700 13.5px/1.3 var(--font-ui);color:var(--muted);margin:14px 2px -2px;display:flex;gap:8px;align-items:baseline}
+.grouph small{font-weight:400}
+@media (max-width:600px){.grouph{margin:10px 0 0}}
+
+/* Réglages (nav.js) */
+.setbm{width:min(620px,100%)}
+.setsec{padding:14px 0;border-top:1px solid var(--line)}
+.setsec:first-of-type{border-top:0;padding-top:0}
+.setsec h4{font:700 15px/1.3 var(--font-ui);display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.setsec .note{font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.45}
+.setsec .syncbox{margin-top:10px;padding-top:0;border-top:0}
+.setsec .syncbox .synch{display:none}
+.setsec .syncbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.setsec a.btn{text-decoration:none;display:inline-block}
 
 /* HUD : la donnée phare de chaque onglet, écran noir façon compteur (dans les deux thèmes) */
 .hud{--card:#0c0c0d;--raised:#1a1a1d;--bg:#1a1a1d;--ink:#ffffff;--muted:#a3a3ad;--line:#2c2c31;--ghost:#4a4a52;--h0:#2a2a2f;

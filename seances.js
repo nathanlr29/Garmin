@@ -293,7 +293,7 @@ function status(mon, spec) {
   const S = state, got = S && S.w && S.w[mon];
   if (got && got.done) return { k: "done", txt: got.site ? "Validée sur le site : retirée de ta montre." : `Faite en suivant la séance de la montre${got.date ? ` (${dLong(got.date)})` : ""}.`, date: got.date };
   if (got && got.s === sig(spec) && got.date) return { k: "ok", txt: `Sur ta montre comme séance du jour, ${dLong(got.date)} : si tu ne la fais pas ce jour-là, elle passe au jour conseillé suivant.`, date: got.date };
-  if (!window.Sync || !Sync.configured()) return { k: "nocfg", txt: "Envoi automatique arrêté : la synchro n'est pas configurée sur cet appareil (réglages de la carte Chaîne)." };
+  if (!window.Sync || !Sync.configured()) return { k: "nocfg", txt: "Envoi automatique arrêté : la synchro n'est pas configurée sur cet appareil (Réglages, en haut à droite)." };
   if (!S) return { k: "load", txt: "…" };
   if (S.none || S.cfg === false) return { k: "nolink", txt: "Le workflow n'a pas encore le secret SYNC_LINK : vois « Sur ta montre » plus bas." };
   if (S.err) return { k: "err", txt: `Dernier envoi à Garmin en échec (${S.err}) : nouvel essai au prochain passage.` };
@@ -351,7 +351,7 @@ function cardHtml(o) {
     ${testHtml(o)}
     <details class="pgall"><summary>Sur ta montre</summary><div class="kwatch">
       <p><b>Automatique</b> : la séance clé de la semaine part dans ton calendrier Garmin Connect et devient la « séance du jour » de ta montre le premier jour conseillé ; si tu ne la fais pas ce jour-là, elle passe au jour conseillé suivant. Au départ d'une course, la montre te la propose : tu la suis, ou tu fais ton footing. Une fois faite, elle ne bouge plus.</p>
-      <ol><li>La synchro doit être active sur l'appareil où tu ouvres le site (carte Chaîne › réglages › Synchronisation).</li>
+      <ol><li>La synchro doit être active sur l'appareil où tu ouvres le site (Réglages, en haut à droite › Synchronisation).</li>
       <li>Une seule fois : dans les mêmes réglages, « Copier le lien de configuration », puis sur GitHub : dépôt › Settings › Secrets and variables › Actions › New repository secret, nom <code>SYNC_LINK</code>, valeur = ce lien.</li>
       <li>Ouvre le site au moins une fois par semaine : c'est lui qui calcule la séance et ses jours conseillés.</li></ol>
       <p><b>Par câble</b> (sans attendre) : bouton .fit, montre branchée à l'ordinateur, copie le fichier dans le dossier <code>GARMIN/NewFiles</code> ; elle apparaît dans Entraînement › Entraînements. Sur Mac, une montre récente demande l'appli OpenMTP pour voir ses dossiers.</p>
