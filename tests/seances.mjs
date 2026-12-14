@@ -124,16 +124,21 @@ assert.equal(S.status("2026-11-30", spec).k, "wait"); assert.equal(S.status("202
 { const w16 = { mon: "2026-11-16", w: B("rthr", 40, { k: 1 }), days: [], done: null };
   assert.match(X.answer({ key: w16 }), /faite ✓ en suivant ta montre \(mercredi 18 novembre\).*Dis si elle est réussie/, "faite sur la montre, sans validation sur le site");
   assert.match(X.answer({ key: { ...w16, done: { d: "2026-11-18", ok: true } } }), /faite ✓ : .*réussie/); }
-const W = B("rthr", 40, { k: 1 }), key = { mon: "2026-11-23", t: "rthr", w: W, days: ["2026-11-25", "2026-11-27"], loose: false, avoid: "Jours durs de ta semaine : jeudi (seuil).", done: null, run: { d: "2026-11-23", label: "course de lundi, 6,1 km" } };
-const card = o => S.cardHtml({ P, key, next: null, pal: { rthr: 1, rhill: 0, rvo2: 0 }, palDone: { rthr: new Set([0]) }, lt: { pace: 252 }, reprise: null, ...o });
+// séance clé placée par le Plan (14/12/2026) : un jour (d), des jours de repli (days), la raison de « pas aujourd'hui » (why)
+const W = B("rthr", 40, { k: 1 }), key = { mon: "2026-11-23", t: "rthr", base: "rthr", w: W, d: "2026-11-25", days: ["2026-11-25", "2026-11-27"], loose: false, avoid: "Jours durs de ta semaine : jeudi (seuil).", done: null, act: false, own: null, why: "pas de séance clé aujourd'hui : récup à 40/100", run: { d: "2026-11-23", label: "course de lundi, 6,1 km" } };
+const card = o => S.cardHtml({ P, key, next: null, pal: { rthr: 1, rhill: 0, rvo2: 0 }, palDone: { rthr: new Set([0]) }, lt: { pace: 252 }, reprise: null, today: "2026-11-23", ...o });
 let html = card({});
-assert.match(html, /Séance clé de la semaine : Seuil #2 · 4 × 4' à 4:35 \/km, le jour qui t'arrange : mercredi et vendredi\./);
-assert.match(html, /Sur ta montre comme séance du jour, mercredi 25 novembre/); assert.match(html, /data-kdone="2026-11-23:2026-11-23:1"/);
-assert.match(html, /seuil 4:28/); assert.match(html, /Le seuil Garmin \(4:12 \/km\) n'est plus utilisé ; il est plus rapide de 16 s/);
+assert.match(html, /Séance clé mercredi : Seuil #2 · 4 × 4' à 4:35 \/km\. Pas de séance clé aujourd'hui : récup à 40\/100\. Si ce jour-là ne va pas : vendredi\./);
+assert.match(html, /Sur ta montre comme séance du jour, mercredi 25 novembre/); assert.match(html, /data-open="2026-11-25:r"/, "lien vers le détail du jour");
+assert.match(html, /Déjà faite sans la montre \(course de lundi, 6,1 km\) \? .*data-kdone="2026-11-23:2026-11-23:1"/);
+assert.doesNotMatch(html, /<table/, "le détail de la séance est dans la semaine, plus dans la carte");
 assert.match(html, /SYNC_LINK/); assert.ok(!/<script/i.test(html));
 html = card({ key: { ...key, done: { d: "2026-11-25", ok: true } } });
 assert.match(html, /Séance clé de la semaine faite ✓ : Seuil #2 · 4 × 4', réussie\./); assert.ok(!/data-kdone="[^"]*:1"/.test(html), "faite : plus de question"); assert.match(html, /Annuler/);
-html = card({ key: { ...key, days: [] } }); assert.match(html, /Plus de jour idéal d'ici dimanche/);
+html = card({ key: { ...key, d: null, days: [] } }); assert.match(html, /Plus de jour d'ici dimanche sans enchaîner avec une séance dure/);
+html = card({ key: { ...key, act: true } }); assert.match(html, /faite ✓ \(course de lundi, 6,1 km\).*Dis si elle est réussie/); assert.match(html, /<button class="btn2 primary" data-kdone="2026-11-23:2026-11-23:1">Réussie/);
+html = card({ key: { ...key, t: "rstrides", down: "rthr", w: B("rstrides", 40, {}) } }); assert.match(html, /à la place de seuil : pas de jour sans séance dure à côté/);
+assert.match(card({ key: { ...key, d: "2026-11-23", days: ["2026-11-23"] } }), /Séance clé aujourd'hui : Seuil #2/);
 assert.match(X.answer({ key: null, reprise: { k: 3, light: true, nextKey: { k: 4, t: "rstrides" } } }), /palier 4 de ta reprise, semaine allégée\) : que des footings\. La prochaine arrive au palier 5 : lignes droites/);
 
 console.log("ok seances : allures de Daniels, paliers, volume (Daniels), durées, .fit, empreinte partagée avec le workflow, envoi, état, carte");

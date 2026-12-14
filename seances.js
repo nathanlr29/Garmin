@@ -305,15 +305,20 @@ function status(mon, spec) {
 //       pal / palDone (paliers en cours et réussis), lt }
 const list = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} et ${a[a.length - 1]}`;
 const dayName = d => new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long" });
+const cap1 = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 function answer(o) {
-  const K = o.key;
+  const K = o.key, today = o.today || ymdOf(Date.now());
   if (!K && o.skip && o.skip.cur) return "Pas de séance clé cette semaine : tu l'as passée. Elle est retirée de ta montre ; tes footings restent.";
   if (K && K.done) return `Séance clé de la semaine faite ✓ : ${K.w.title}${K.done.ok === true ? ", réussie" : K.done.ok === false ? ", à refaire" : ""}.`;
-  const g = K && !K.done && state && state.w && state.w[K.mon];
+  const g = K && state && state.w && state.w[K.mon];
   if (g && g.done && !g.site) return `Séance clé de la semaine faite ✓ en suivant ta montre${g.date ? ` (${dLong(g.date)})` : ""} : ${K.w.title}. Dis si elle est réussie, pour passer au palier suivant.`;
+  if (K && K.act) return `Séance clé de la semaine faite ✓ (${K.run.label}) : ${K.w.title}. Dis si elle est réussie, pour passer au palier suivant.`;
+  if (K && K.own) return `Séance clé de la semaine : ta course structurée de ${dayName(K.own)} en tient lieu.`;
   if (K) { const main = K.w.steps.find(x => x.n && x.pace), pace = main ? ` à ${fmtPace(main.pace)} /km` : "";
-    if (!K.days.length) return `Séance clé de la semaine : ${K.w.title}${pace}. Plus de jour idéal d'ici dimanche (vélo dur, sortie longue ou jambes à côté) : fais-la seulement si tu te sens frais, sinon laisse-la.`;
-    return `Séance clé de la semaine : ${K.w.title}${pace}, le jour qui t'arrange : ${K.days.length >= 5 ? "n'importe quel jour" : list(K.days.map(dayName))}${K.loose ? " (sans jour idéal, choisis le moins chargé)" : ""}.`; }
+    if (!K.d) return `Séance clé de la semaine : ${K.w.title}${pace}. ${K.why ? cap1(K.why) + ". " : ""}Plus de jour d'ici dimanche sans enchaîner avec une séance dure : elle saute, sauf si tu te sens vraiment frais.`;
+    const td = K.d === today;
+    return `Séance clé ${td ? "aujourd'hui" : dayName(K.d)} : ${K.w.title}${pace}${K.down ? ` (à la place de ${NAME[K.down].toLowerCase()} : pas de jour sans séance dure à côté)` : ""}${K.loose ? ", avec du vélo dur à côté : vas-y à la sensation" : ""}.`
+      + `${K.why && !td ? ` ${cap1(K.why)}.` : ""}${K.days.length > 1 ? ` Si ce jour-là ne va pas : ${list(K.days.slice(1).map(dayName))}.` : ""}`; }
   const R = o.reprise;
   if (R && R.nextKey) return `Pas de séance clé cette semaine (palier ${R.k + 1} de ta reprise${R.light ? ", semaine allégée" : ""}) : que des footings. La prochaine arrive au palier ${R.nextKey.k + 1} : ${NAME[R.nextKey.t].toLowerCase()}.`;
   return "Pas de séance clé cette semaine (semaine allégée) : que des footings.";
@@ -325,35 +330,32 @@ function cardHtml(o) {
       <span class="pgnext">${cur + 1}/${N} · ${stepL(t, cur).slice(stepL(t, cur).indexOf("·") + 2)}</span><button class="lnk" data-kfit="${t}:${cur}" title="Fichier .fit du palier en cours, pour le copier sur la montre par câble">.fit</button></li>`; };
   let body = "";
   if (K) {
-    const st = K.done ? null : status(K.mon, K.w.spec);
-    // validation : la course de la semaine qui a servi de séance clé (la plus récente, ou celle suivie sur la montre)
-    const R = K.run, ask = !K.done && R ? `<p class="sg">Tu l'as faite${R.label ? ` (${esc(R.label)})` : ""} ? <button class="btn2 primary" data-kdone="${K.mon}:${R.d}:1">Réussie</button> <button class="btn2" data-kdone="${K.mon}:${R.d}:0">À refaire</button></p>` : "";
+    const st = K.done || K.act || K.own ? null : status(K.mon, K.w.spec), R = K.run;
+    // validation : la course reconnue comme séance clé, sinon (faite sans la montre) la dernière course de la semaine
+    const ask = K.done ? "" : K.act && R ? `<p class="sg">Réussie ? <button class="btn2 primary" data-kdone="${K.mon}:${R.d}:1">Réussie</button> <button class="btn2" data-kdone="${K.mon}:${R.d}:0">À refaire</button></p>`
+      : R && !K.own ? `<p class="note">Déjà faite sans la montre (${esc(R.label)}) ? <button class="lnk" data-kdone="${K.mon}:${R.d}:1">Réussie</button> · <button class="lnk" data-kdone="${K.mon}:${R.d}:0">À refaire</button></p>` : "";
     const undo = K.done ? `<p class="note">${K.done.ok === true ? "Réussie" : K.done.ok === false ? "À refaire" : "Faite"} le ${dLong(K.done.d)}. <button class="lnk" data-kdone="${K.mon}:${K.done.d}:x">Annuler</button></p>` : "";
-    body = `<div class="keyw">${runTableHtml(K.w)}</div>
-      ${K.w.cut ? `<p class="note">${esc(K.w.cut.charAt(0).toUpperCase() + K.w.cut.slice(1))}.</p>` : ""}
-      ${K.avoid ? `<p class="note">${esc(K.avoid)}</p>` : ""}
-      ${ask}${undo}${K.done ? "" : `<p class="note">Pas le moment cette semaine ? <button class="lnk" data-kskip="${K.mon}:1">Passer cette séance</button> (elle sera retirée de ta montre).</p>`}
-      ${st ? `<div class="kwline"><span class="kst ${st.k}">${st.k === "ok" ? "✓ " : ""}${esc(st.txt)}</span><button class="btn2" data-kfitw="${K.mon}">Fichier pour la montre (.fit)</button></div>` : ""}`;
+    const see = K.d && !K.done && !K.act ? `<button class="btn2" data-open="${K.d}:r">Voir la séance</button>` : "";
+    body = `${ask}${undo}
+      ${st ? `<div class="kwline"><span class="kst ${st.k}">${st.k === "ok" ? "✓ " : ""}${esc(st.txt)}</span>${see}<button class="btn2" data-kfitw="${K.mon}">Fichier .fit</button></div>` : see ? `<div class="kwline">${see}</div>` : ""}
+      ${K.done || K.act ? "" : `<p class="note">Pas le moment cette semaine ? <button class="lnk" data-kskip="${K.mon}:1">Passer cette séance</button> (elle sera retirée de ta montre).</p>`}`;
   }
   const sk = o.skip || {}, N = o.next, nextTxt = (sk.cur ? `<p class="note">Séance clé de cette semaine passée. <button class="lnk" data-kskip="${sk.cur}:0">La remettre</button></p>` : "")
-    + (N ? `<p class="note">Semaine prochaine : ${esc(N.w.title)}${N.days.length && N.days.length < 5 ? `, de préférence ${list(N.days.map(dayName))}` : ""}. <button class="lnk" data-kskip="${N.mon}:1">La passer</button></p>`
+    + (N ? `<p class="note">Semaine prochaine : ${esc(N.w.title)}${N.d ? `, ${dayName(N.d)} pour l'instant` : ""}. <button class="lnk" data-kskip="${N.mon}:1">La passer</button></p>`
       : sk.next ? `<p class="note">Séance clé de la semaine prochaine passée. <button class="lnk" data-kskip="${sk.next}:0">La remettre</button></p>` : "");
-  const gLt = o.lt && o.lt.pace ? o.lt.pace : null;
-  const allures = `Footing ${fmtPace(P.E[0])}-${fmtPace(P.E[1])} · allure semi ${fmtPace(P.HM)} · <b>sous le seuil ${fmtPace(subT(P))}</b> · seuil ${fmtPace(P.T)} · VO2max ${fmtPace(P.I)} · 30/30 ${fmtPace(P.VV)} (/km)`;
-  const ltNote = gLt && P.src.how !== "own" && P.src.how !== "lt" && Math.abs(gLt - P.T) >= 6 ? ` Le seuil Garmin (${fmtPace(gLt)} /km) n'est plus utilisé ; il est ${gLt < P.T ? "plus rapide" : "plus lent"} de ${Math.abs(gLt - P.T)} s que ta forme du moment${gLt < P.T ? " : tes blocs au seuil seraient à l'allure d'un 10 km" : ""}.` : "";
-  const repTxt = o.reprise ? "Pendant ta reprise, une séance clé par semaine au plus, jamais en semaine allégée : lignes droites au palier 5, côtes au 6, seuil au 7, puis seuil et côtes en alternance, VO2max à partir du palier 14. Tibia au-dessus de 2/10 pendant ou le lendemain : la séance suivante redevient un footing." : "";
-  return `<section class="card span12 pgram keyrun" id="pKey"><h2>Tes séances clés course <small>une par semaine, sans jour fixe</small></h2>
+  const repTxt = o.reprise ? "Pendant la reprise : lignes droites au palier 5, côtes au 6, seuil au 7, puis seuil et côtes en alternance, VO2max à partir du palier 14 ; aucune en semaine allégée. Tibia au-dessus de 2/10 pendant ou le lendemain : la suivante redevient un footing." : "";
+  return `<section class="card span12 pgram keyrun" id="pKey"><h2>Tes séances clés course <small>une par semaine, placée d'après ta forme</small></h2>
     <p class="tdmsg">${answer(o)}</p>
     ${body}${nextTxt}
-    <p class="note">Tes allures : ${allures}. Calculées avec les formules de Daniels (VDOT ${nf(P.V, 1)}) d'après ${esc(P.src.txt)}, elles suivent ta forme.${ltNote}</p>
     <ul class="pgbars">${["rthr", "rhill", "rvo2"].map(bar).join("")}</ul>
     ${repTxt ? `<p class="note">${repTxt}</p>` : ""}
     ${testHtml(o)}
-    <details class="pgall"><summary>Sur ta montre</summary><div class="kwatch">
-      <p><b>Automatique</b> : la séance clé de la semaine part dans ton calendrier Garmin Connect et devient la « séance du jour » de ta montre le premier jour conseillé ; si tu ne la fais pas ce jour-là, elle passe au jour conseillé suivant. Au départ d'une course, la montre te la propose : tu la suis, ou tu fais ton footing. Une fois faite, elle ne bouge plus.</p>
+    <details class="pgall"><summary>Comment le jour est choisi, et la montre</summary><div class="kwatch">
+      <p><b>Le jour</b> : jamais un jour de séance dure du vélo, de sortie longue ou de groupe, de jambes ou de repos imposé, ni le lendemain d'une grosse journée (sortie longue, 3 h de vélo), des jambes ou d'une course dure ; à côté d'une séance dure du vélo seulement s'il n'y a pas mieux. Le jour même, seulement si ta récup du matin est d'au moins 45/100 et ta VFC de la nuit dans ta zone : sinon elle passe au jour suivant possible. Sans jour possible, footing + lignes droites à la place.</p>
+      <p><b>Automatique</b> : la séance part dans ton calendrier Garmin Connect et devient la « séance du jour » de ta montre le jour choisi ; le matin, si ta VFC est basse ou si tu as roulé 3 h la veille, le workflow la décale au jour suivant. Faite, elle ne bouge plus.</p>
       <ol><li>La synchro doit être active sur l'appareil où tu ouvres le site (Réglages, en haut à droite › Synchronisation).</li>
       <li>Une seule fois : dans les mêmes réglages, « Copier le lien de configuration », puis sur GitHub : dépôt › Settings › Secrets and variables › Actions › New repository secret, nom <code>SYNC_LINK</code>, valeur = ce lien.</li>
-      <li>Ouvre le site au moins une fois par semaine : c'est lui qui calcule la séance et ses jours conseillés.</li></ol>
+      <li>Ouvre le site au moins une fois par semaine : c'est lui qui calcule la séance et son jour.</li></ol>
       <p><b>Par câble</b> (sans attendre) : bouton .fit, montre branchée à l'ordinateur, copie le fichier dans le dossier <code>GARMIN/NewFiles</code> ; elle apparaît dans Entraînement › Entraînements. Sur Mac, une montre récente demande l'appli OpenMTP pour voir ses dossiers.</p>
     </div></details></section>`;
 }

@@ -303,7 +303,7 @@ function todaySessions(pl, TYPES, acts) {
   return { planned: left ? { label: lab(left), dur: left.dur, hard: !!(TYPES[left.t] && TYPES[left.t].hard) } : null, done };
 }
 
-// programme du jour pour la carte Aujourd'hui : { bike, run, key, muscu, extra } lus dans le Plan (mêmes séances, même état que l'onglet Plan)
+// programme du jour pour la carte Aujourd'hui : { bike, run, muscu, extra } lus dans le Plan (mêmes séances, même état que l'onglet Plan)
 function todayTodo(P, today, done) {
   if (!P || !P.plannedFor) return null;
   const k = ymd(today), T = { extra: (done || []).filter(x => !x.plan) };
@@ -313,10 +313,7 @@ function todayTodo(P, today, done) {
     const b = P.plannedFor(k, "bike"), r = P.plannedFor(k, "run");
     if (b) T.bike = { title: (b.w && b.w.title) || b.label, meta: [b.dur ? hm(b.dur) : "", PLACE[b.place] || "", b.w && b.w.tss ? `≈ ${nf(b.w.tss)} de charge` : ""].filter(Boolean).join(" · "), st: b.st, c: tc(b.t) };
     if (r) T.run = { title: (r.w && r.w.title) || r.label, meta: [r.dur ? hm(r.dur) : "", r.slot === "add" ? "en plus du vélo" : ""].filter(Boolean).join(" · "), st: r.st, c: tc(r.t) };
-    const m = P.muscuOn && P.muscuOn(k); if (m) T.muscu = m;
-    // séance clé course de la semaine (sans jour fixe) : le jour où elle est sur la montre, sinon le premier jour conseillé (comme la semaine du Plan)
-    const K = P._key && P._key.week(mondayOf(today));
-    if (K && !K.done && !T.run && window.Seances) { const st = Seances.status(K.mon, K.w.spec), d = st.k === "ok" && st.date ? st.date : K.days[0]; if (d === k) T.key = { title: K.w.title, c: tc(K.t) }; }
+    const m = P.muscuOn && P.muscuOn(k); if (m) T.muscu = m;   // la séance clé course est une course du Plan, placée sur son jour (runPlan)
   } catch (e) {}
   return T;
 }
@@ -525,7 +522,6 @@ function todoHtml(T) {
   const rows = [];
   if (T.muscu) rows.push(taskRow({ when: "matin", title: `Muscu · ${T.muscu.label}`, meta: "", st: T.muscu.st, c: "var(--z7)" }));
   if (T.run) rows.push(taskRow({ when: "course", title: T.run.title, meta: T.run.meta, st: T.run.st, c: T.run.c }));
-  if (T.key) rows.push(taskRow({ when: "course", title: T.key.title, meta: "séance clé de la semaine, jour conseillé", st: "plan", c: T.key.c }));
   if (T.bike) rows.push(taskRow({ when: "vélo", title: T.bike.title, meta: T.bike.meta, st: T.bike.st, c: T.bike.c }));
   else rows.push(taskRow({ when: "vélo", title: "Repos vélo", meta: "", st: "rest" }));
   T.extra.forEach(x => rows.push(taskRow({ when: "en plus", title: x.label, meta: x.min ? `${x.min} min` : "", st: "done", c: "var(--accent)" })));
@@ -736,7 +732,6 @@ function gather() {
   const todo = todayTodo(planAPI, today, done);
   let chain = null; try { chain = window.Chain && window.Chain.status ? window.Chain.status() : null; } catch (e) {}
   // séance clé course de la semaine conseillée aujourd'hui (sans jour fixe) : le conseil porte sur elle s'il n'y a rien d'autre à faire
-  if (!planned && todo && todo.key) planned = { label: todo.key.title, dur: null, hard: true, when: "aujourd'hui" };
   const adv = advice({ tsb: f.tsb, reco: rec.today ? rec.score : null, hrvLow: res.hrv.active, health: health ? health.bad.length : 0, planned, done, night: (() => { try { return window.Recup?.tonight?.(today) || null; } catch (e) { return null; } })() });
   return { pal, today, now, acts, loads, daily, profile, proj, obj, det: { res, hist }, report, dctx, fit, health, todo, chain, prog: fit.length ? progress(fit) : null, adv, planned, share: sportShare(daily, today), weeks: weeklyBySport(daily, today), week: weekStats(acts, today, a => ch.tssOf(a)),
     ftp: { cur: ftpNow, ser: ftpSer, meas: lastFtp, v30: lastFtp ? listVariation(ftpSer, now, 30) : null },   // variation : la mesure contre la mesure, jamais la FTP du Plan contre une mesure

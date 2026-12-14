@@ -53,7 +53,7 @@ assert.match(X.answer({ started: true, k: 2, last: { res: "down", min: 30, T: 90
 // ------------------------------------------------------------------ Rendu
 const items = Array.from({ length: 7 }, () => ({}));
 const h = R.html({ acts, items, now: day("2026-11-24", 12).getTime() });
-assert.match(h, /pas de jour fixe/); assert.doesNotMatch(h, /Où les caser/);
+assert.match(h, /placées dans « Ta semaine course »/); assert.doesNotMatch(h, /Où les caser/); assert.doesNotMatch(h, /class="rpw"/);
 assert.match(h, /Ta reprise course/); assert.match(h, /Palier 3 sur 17/); assert.doesNotMatch(h, /undefined|NaN/);
 assert.match(R.html({ acts: [], items, now: day("2026-10-23", 12).getTime() }), /démarre le lundi 2 novembre/);
 console.log("reprise : ok");

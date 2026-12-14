@@ -9,6 +9,8 @@ done = validée sur le site, v nul = pas de séance clé cette semaine. À chaqu
      d'aujourd'hui : c'est la « séance du jour » de la montre. Pas faite ce jour-là : le lendemain, elle passe au jour conseillé suivant ;
   3. faite en la suivant sur la montre (Garmin relie l'activité : associatedActivityId) ou validée sur le site : elle ne bouge plus ;
   4. séance changée (palier, allures) : l'ancienne est retirée, la nouvelle créée ; plus de séance : retirée ; après 14 jours : supprimée ;
+     forme du matin (demande de Nathan du 14/12/2026, même règle que le Plan) : VFC de la nuit sous 95 % du bas de sa zone, ou 3 h de vélo
+     la veille → la séance clé ne reste pas la séance du jour, elle passe au jour conseillé suivant (le site, fermé le matin, ne le voit pas) ;
   5. écrit data/montre.json : { cfg, err?, probe, w: { lundi: { id, sid, s, date, done? } } } (identifiants Garmin, empreinte, jour prévu), que le
      site lit pour afficher « sur ta montre comme séance du jour, jeudi 26 ». Rien n'est écrit si rien ne change.
 Seules les séances créées par ce module (identifiants dans data/montre.json) sont modifiées ou supprimées.
@@ -32,6 +34,8 @@ KEEP = 14                      # jours gardés après la semaine
 URL_RE = re.compile(r"^https://script\.google\.com/(a/macros/[\w.-]+|macros)/s/[\w-]+/exec$")
 STEP = {"warmup": (1, "warmup", 1), "cooldown": (2, "cooldown", 2), "interval": (3, "interval", 3), "recovery": (4, "recovery", 4)}
 SPORT = {"sportTypeId": 1, "sportTypeKey": "running", "displayOrder": 1}
+RIDES = {"Ride", "VirtualRide", "GravelRide", "MountainBikeRide", "EBikeRide", "EMountainBikeRide", "Velomobile", "Handcycle"}   # RIDE_TYPES du site
+GATE = {"hrv": 0.95, "ride_h": 3}   # mêmes seuils que runGate / RUN_BIG_H de plan.js
 
 
 def log(msg):
@@ -223,9 +227,33 @@ def wanted(items):
     return want, bad
 
 
-def sync_watch(api, items, state, today):
+def morning(today, root=ROOT):
+    """Raison de ne pas faire la séance clé aujourd'hui, lue dans les fichiers que ce passage vient d'écrire : VFC de la nuit sous 95 % du bas
+    de sa zone (data/recovery.json), ou 3 h de vélo la veille (data/activities.json). None si rien, ou si un fichier manque. Pure, testée."""
+    why = []
+    try:
+        days = json.loads((root / "data" / "recovery.json").read_text()).get("days") or {}
+        d = days.get(today) if isinstance(days, dict) else next((x for x in days if isinstance(x, dict) and x.get("d") == today), None)
+        hrv, lo = (d or {}).get("hrv"), (d or {}).get("hrvLo")
+        if all(isinstance(x, (int, float)) and x > 0 for x in (hrv, lo)) and hrv < GATE["hrv"] * lo:
+            why.append("VFC basse")
+    except Exception:
+        pass
+    try:
+        y = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+        h = sum(a.get("mt") or 0 for a in json.loads((root / "data" / "activities.json").read_text())
+                if isinstance(a, dict) and a.get("t") in RIDES and str(a.get("d", "")).startswith(y)) / 3600
+        if h >= GATE["ride_h"]:
+            why.append(f"{h:.1f} h de vélo hier".replace(".", ","))
+    except Exception:
+        pass
+    return ", ".join(why) or None
+
+
+def sync_watch(api, items, state, today, gate=None):
     """Met Garmin en accord avec la Sheet, semaine par semaine. L'état suit chaque opération réussie : une erreur au milieu ne fait
-    jamais créer deux fois la même séance (elle est retirée puis recréée au passage suivant)."""
+    jamais créer deux fois la même séance (elle est retirée puis recréée au passage suivant). gate = raison de ne pas mettre la séance clé
+    de la semaine aujourd'hui (morning) : elle passe au jour conseillé suivant ; une course fixée à la main (own:) n'est pas touchée."""
     want, bad = wanted(items)
     for m in bad:
         log(f"séance de la semaine du {m} illisible : ignorée")
@@ -279,6 +307,9 @@ def sync_watch(api, items, state, today):
                 e = None
                 acts.append(f"{mon} remplacée")
             target = next((d for d in v["days"] if d >= today), None)
+            if gate and target == today and not mon.startswith("own:"):
+                target = next((d for d in v["days"] if d > today), None)
+                acts.append(f"{mon} pas aujourd'hui ({gate})")
             if not e:
                 if not target:
                     continue
@@ -352,7 +383,7 @@ def run(api, today=None, env=os.environ, post=requests.post):
         if api is not None and not pr.get("ok") and pr.get("d") != today:
             st["probe"] = probe(api, today)
         try:
-            new = sync_watch(api, read_collection(*cfg, post=post), {**st, "v": 1}, today)
+            new = sync_watch(api, read_collection(*cfg, post=post), {**st, "v": 1}, today, gate=morning(today))
         except Exception as e:
             log(f"erreur {why(e)}")
             new = {**st, "v": 1, "cfg": True, "err": type(e).__name__}

@@ -370,7 +370,7 @@ class MyWhooshIdentity(unittest.TestCase):
         return out
 
     def disguised(self):
-        import tempfile
+        import json, tempfile
         import mywhoosh as mw
         d = Path(tempfile.mkdtemp())
         make_mywhoosh_fit(d / "mw.fit")
@@ -474,7 +474,7 @@ class Privacy(unittest.TestCase):
 class RecoveryKeepsOldDay(unittest.TestCase):
     def test_un_appel_en_echec_n_efface_pas_la_nuit(self):
         import json
-        import tempfile
+        import json, tempfile
         tmp = Path(tempfile.mkdtemp()) / "recovery.json"
         today = datetime.now(rc.TZ).date().isoformat()
         tmp.write_text(json.dumps({"days": {today: {"d": today, "f": 1, "sl": 27000, "hrv": 61, "wx": {"tMin": 9.0}}}}))
@@ -693,6 +693,37 @@ class Montre(unittest.TestCase):
         st7 = mt.sync_watch(api, [], st6, "2026-12-20")
         self.assertNotIn(mon, st7["w"])
 
+    def test_forme_du_matin(self):
+        # VFC basse ou 3 h de vélo la veille : la séance clé n'est pas la séance du jour, elle passe au jour conseillé suivant (14/12/2026)
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); (root / "data").mkdir()
+            self.assertIsNone(mt.morning("2026-12-14", root), "fichiers absents : rien")
+            (root / "data" / "recovery.json").write_text(json.dumps({"days": {"2026-12-14": {"d": "2026-12-14", "hrv": 76, "hrvLo": 87, "hrvUp": 111}}}))
+            (root / "data" / "activities.json").write_text(json.dumps([
+                {"id": 1, "t": "Ride", "d": "2026-12-13T10:19:02", "mt": 16184}, {"id": 2, "t": "running", "d": "2026-12-13T18:00:00", "mt": 20000}]))
+            self.assertEqual(mt.morning("2026-12-14", root), "VFC basse, 4,5 h de vélo hier")
+            (root / "data" / "recovery.json").write_text(json.dumps({"days": {"2026-12-14": {"hrv": 84, "hrvLo": 87}}}))
+            self.assertEqual(mt.morning("2026-12-14", root), "4,5 h de vélo hier", "84 ≥ 95 % de 87 : VFC normale")
+            self.assertIsNone(mt.morning("2026-12-15", root), "pas de vélo la veille, pas de nuit : rien")
+        api, mon = _WatchApi(), "2026-12-14"
+        items = [_wk(0, mon, ["2026-12-14", "2026-12-16"]), dict(_wk(1, "2026-12-14", ["2026-12-14"]), id="own:2026-12-14")]
+        st = mt.sync_watch(api, items, {"v": 1, "w": {}}, "2026-12-14", gate="VFC basse")
+        self.assertEqual(st["w"][mon]["date"], "2026-12-16", "séance clé décalée")
+        self.assertEqual(st["w"]["own:2026-12-14"]["date"], "2026-12-14", "course fixée à la main : pas touchée")
+        # déjà la séance du jour : retirée d'aujourd'hui et remise au jour suivant
+        st0 = mt.sync_watch(_WatchApi(), [items[0]], {"v": 1, "w": {}}, "2026-12-14")
+        self.assertEqual(st0["w"][mon]["date"], "2026-12-14")
+        api2 = _WatchApi(); api2.n = 100
+        st1 = mt.sync_watch(api2, [items[0]], st0, "2026-12-14", gate="VFC basse")
+        self.assertEqual(st1["w"][mon]["date"], "2026-12-16"); self.assertIn("unsched", [c[0] for c in api2.calls])
+        # plus aucun autre jour : pas créée ; déjà au calendrier aujourd'hui : retirée du calendrier, gardée dans la bibliothèque
+        one = [_wk(0, mon, ["2026-12-14"])]
+        self.assertNotIn(mon, mt.sync_watch(_WatchApi(), one, {"v": 1, "w": {}}, "2026-12-14", gate="VFC basse")["w"])
+        api3 = _WatchApi(); s3 = mt.sync_watch(api3, one, {"v": 1, "w": {}}, "2026-12-14")
+        s4 = mt.sync_watch(api3, one, s3, "2026-12-14", gate="VFC basse")
+        self.assertEqual((s4["w"][mon]["date"], s4["w"][mon]["id"]), (None, s3["w"][mon]["id"])); self.assertNotIn("del", [c[0] for c in api3.calls])
+
     def test_course_ajoutee_a_la_main(self):
         # own:<jour> : course structurée ajoutée à la main dans le Plan, mise au calendrier ce jour-là, à côté de la séance clé de la semaine
         api, day = _WatchApi(), "2026-11-29"
@@ -765,7 +796,7 @@ class Montre(unittest.TestCase):
         self.assertEqual(mt.probe(api, "2026-11-24"), {"ok": False, "d": "2026-11-24", "err": "RuntimeError"})
 
     def test_run_sans_secret_et_sans_changement(self):
-        import tempfile
+        import json, tempfile
         import base64
         import json
         old = mt.STATE
