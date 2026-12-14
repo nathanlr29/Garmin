@@ -68,21 +68,24 @@ function renderRecup() {
       <h3 class="bigh">Ce que ça change</h3><div id="rFatTips"></div><div class="meth" id="rFatMeth"></div></details></section>
     <section class="card span8"><h2>La nuit <span class="navn"><button id="rPrev" aria-label="Nuit précédente">‹</button><span id="rNightLbl"></span><button id="rNext" aria-label="Nuit suivante">›</button></span></h2><p class="rans" id="rNightAns"></p><div id="rHyp"></div><div id="rStages"></div></section>
     <section class="card span4"><h2>Contexte de la nuit</h2><p class="rans" id="rCtxAns"></p><div class="ctx" id="rCtx"></div></section>
-    <section class="card span6"><h2>Cœur pendant la nuit <small id="rHrInfo"></small></h2><p class="rans" id="rHrAns"></p><div id="rHr"></div><div class="note" id="rHrNote"></div></section>
-    <section class="card span6"><h2>VFC pendant la nuit <small id="rHrvInfo"></small></h2><p class="rans" id="rHrvAns"></p><div id="rHrv"></div><div class="note" id="rHrvNote"></div></section>
-    <section class="card span6"><h2>Durée et phases <span class="legend">${Object.values(STAGES).map(([l, c]) => `<span><i style="background:${c};height:8px;width:8px;border-radius:2px"></i>${l}</span>`).join("")}</span></h2><p class="rans" id="rSleepAns"></p><div id="rSleep"></div></section>
-    <section class="card span6"><h2>Régularité du sommeil <small id="rRegInfo"></small></h2><p class="rans" id="rRegAns"></p><div id="rReg"></div><div id="rSri"></div>
+    <h3 class="grouph">Ta nuit en détail <small>touche un titre pour déplier</small></h3>
+    <section class="card span6" data-fold="rHr"><h2>Cœur pendant la nuit <small id="rHrInfo"></small></h2><p class="rans" id="rHrAns"></p><div id="rHr"></div><div class="note" id="rHrNote"></div></section>
+    <section class="card span6" data-fold="rHrv"><h2>VFC pendant la nuit <small id="rHrvInfo"></small></h2><p class="rans" id="rHrvAns"></p><div id="rHrv"></div><div class="note" id="rHrvNote"></div></section>
+    <h3 class="grouph">Tes tendances <small>sur ${RC.period === "year" ? "l'année" : RC.period + " jours"}</small></h3>
+    <section class="card span6" data-fold="rSleep"><h2>Durée et phases <span class="legend">${Object.values(STAGES).map(([l, c]) => `<span><i style="background:${c};height:8px;width:8px;border-radius:2px"></i>${l}</span>`).join("")}</span></h2><p class="rans" id="rSleepAns"></p><div id="rSleep"></div></section>
+    <section class="card span6" data-fold="rReg"><h2>Régularité du sommeil <small id="rRegInfo"></small></h2><p class="rans" id="rRegAns"></p><div id="rReg"></div><div id="rSri"></div>
       <p class="note">Barres : de ton coucher à ton lever ; pointillés et bandes : heures cibles de coucher (orange) et de lever (ambre), à ${SRI.tol} min près. Courbe : ta régularité sur 7 jours, la part de la journée où tu dors ou es éveillé aux mêmes heures d'un jour à l'autre, sur 100 (bande verte : ${SRI.good} et plus, régulier).</p></section>
-    <section class="card span12"><h2>Fréquence cardiaque au repos <small id="rRhrInfo"></small></h2><p class="rans" id="rRhrAns"></p><div id="rRhr"></div></section>
-    <section class="card span12"><h2>Poids <small id="rKgInfo"></small></h2><p class="rans" id="rKgAns"></p><div id="rKg"></div><div class="note" id="rKgNote"></div></section>
-    <section class="card span12"><h2>Tendance de la VFC <small id="rHrvTInfo"></small></h2><p class="rans" id="rHrvTAns"></p><div id="rHrvT"></div>
+    <section class="card span12" data-fold="rRhr"><h2>Fréquence cardiaque au repos <small id="rRhrInfo"></small></h2><p class="rans" id="rRhrAns"></p><div id="rRhr"></div></section>
+    <section class="card span12" data-fold="rKg"><h2>Poids <small id="rKgInfo"></small></h2><p class="rans" id="rKgAns"></p><div id="rKg"></div><div class="note" id="rKgNote"></div></section>
+    <section class="card span12" data-fold="rHrvT"><h2>Tendance de la VFC <small id="rHrvTInfo"></small></h2><p class="rans" id="rHrvTAns"></p><div id="rHrvT"></div>
       <p class="note">Trait orange : moyenne de tes 7 dernières nuits ; points gris : chaque nuit ; bande verte : ta zone normale, calculée par Garmin sur tes dernières semaines. Une mauvaise nuit compte peu : c'est quand la moyenne sort de la zone qu'il faut lever le pied.</p></section>
-    <section class="card span12" id="rBig"><h2>Après une grosse journée <small id="rBigInfo"></small></h2><p class="rans" id="rBigAns"></p><div class="bign" id="rBigN"></div><div id="rBigChart"></div>
+    <section class="card span12" data-fold="rResp"><h2>Respiration pendant le sommeil <small id="rRespInfo"></small></h2><p class="rans" id="rRespAns"></p><div id="rResp"></div><p class="note" id="rRespNote"></p></section>
+    <h3 class="grouph">Comprendre ton corps <small>toutes tes nuits depuis janvier</small></h3>
+    <section class="card span12" id="rBig" data-fold="rBig"><h2>Après une grosse journée <small id="rBigInfo"></small></h2><p class="rans" id="rBigAns"></p><div class="bign" id="rBigN"></div><div id="rBigChart"></div>
       <p class="note" id="rBigSleep"></p><div class="meth" id="rBigMeth"></div><h3 class="bigh">Anticiper</h3><p id="rBigAhead"></p><h3 class="bigh">Mieux récupérer le soir même</h3><div id="rBigTips"></div></section>
-    <section class="card span12"><h2>Respiration pendant le sommeil <small id="rRespInfo"></small></h2><p class="rans" id="rRespAns"></p><div id="rResp"></div><p class="note" id="rRespNote"></p></section>
-    <section class="card span12"><h2>Ce qui joue sur ton sommeil <small>toutes tes nuits depuis janvier</small></h2><p class="rans" id="rCmpAns"></p><div class="cmp" id="rCmp"></div>
+    <section class="card span12" data-fold="rCmp"><h2>Ce qui joue sur ton sommeil <small>toutes tes nuits depuis janvier</small></h2><p class="rans" id="rCmpAns"></p><div class="cmp" id="rCmp"></div>
       <p class="note">Tes nuits comparées entre elles (score de sommeil, durée, VFC). Seuls les facteurs dont l'écart est net, pas dû au hasard, sont gardés (5 au plus, 6 nuits concernées au moins) : ce sont des tendances observées, pas des causes prouvées.</p></section>
-    <section class="card span12"><h2>Le saviez-tu ? <button class="btn" id="rShuffle">Autres anecdotes</button></h2><div class="facts" id="rFacts"></div></section>
+    <section class="card span12" data-fold="rFacts"><h2>Le saviez-tu ? <button class="btn" id="rShuffle">Autres anecdotes</button></h2><div class="facts" id="rFacts"></div></section>
   </div>`;
   $("rPeriod").onclick = e => { const b = e.target.closest("[data-p]"); if (!b) return; RC.period = b.dataset.p === "year" ? "year" : +b.dataset.p; renderRecup(); };
   const step = k => selectDay(RC.sel + k);
@@ -1034,10 +1037,10 @@ const fatigueAlert = F => !!F && ((F.spell.cur && F.spell.cur.below >= FAT.alert
 function fatigueShort(F, alert) {
   if (!F) return "Pas encore assez de nuits avec VFC pour lire ta fatigue.";
   const c = F.spell.cur, z = `zone ${F.t.lo}–${F.t.up}`;
-  if (alert) return c && c.below >= FAT.alert ? `<b>VFC sous ta zone ${c.len > c.below ? `${c.below} jours sur les ${c.len} derniers` : `depuis ${c.below} jours`}</b> (${F.t.v} ms, ${z}) : touche pour voir d'où ça vient.`
+  if (alert) return c && c.below >= FAT.alert ? `<b>VFC moyenne des 7 nuits sous ta zone ${c.len > c.below ? `${c.below} jours sur les ${c.len} derniers` : `depuis ${c.below} jours`}</b> (${F.t.v} ms, ${z}) : touche pour voir d'où ça vient.`
     : `<b>Cœur au repos et respiration en hausse</b> : touche pour voir d'où ça vient.`;
-  if (c) return `VFC sous ta zone depuis ${c.below} jour${c.below > 1 ? "s" : ""} (${F.t.v} ms, ${z}) : à surveiller. L'analyse s'ouvre seule si ça dure ${FAT.alert} jours.`;
-  return `Rien à creuser : VFC dans ta zone (${F.t.v} ms, ${z}), fraîcheur ${sgn(Math.round(F.tsb))}. L'analyse s'ouvre seule si ta VFC reste basse ${FAT.alert} jours.`;
+  if (c) return `VFC moyenne des 7 nuits sous ta zone depuis ${c.below} jour${c.below > 1 ? "s" : ""} (${F.t.v} ms, ${z}) : à surveiller. L'analyse s'ouvre seule si ça dure ${FAT.alert} jours.`;
+  return `Rien à creuser : VFC moyenne des 7 nuits dans ta zone (${F.t.v} ms, ${z}), fraîcheur ${sgn(Math.round(F.tsb))}. L'analyse s'ouvre seule si ta VFC reste basse ${FAT.alert} jours.`;
 }
 function renderFatigue() {
   const acts = (typeof S !== "undefined" && S.all) || [], F = fatigueNow(RC.days, acts), alert = fatigueAlert(F), D = $("rFatD");
