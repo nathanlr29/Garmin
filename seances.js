@@ -362,7 +362,7 @@ function testHtml(o) {
   const day = 864e5, now = o.now || Date.now(), R = o.reprise, last = o.lastTest ? new Date(o.lastTest + "T12:00:00").getTime() : null, wk = last ? Math.floor((now - last) / (7 * day)) : null;
   let when;
   if (R && R.k < TEST.fromPal - 1) when = `À partir du palier ${TEST.fromPal} de ta reprise (tu es au palier ${R.k + 1}) : trois efforts à fond juste après une périostite, c'est trop tôt.`;
-  else if (last == null) when = "Pas encore de test : c'est le moment. Place-le avec « + course » (type Test seuil course) un jour frais, sans séance dure la veille.";
+  else if (last == null) when = "Pas encore de test : c'est le moment. Place-le avec « + ajouter › Course » dans le Plan (type Test seuil course) un jour frais, sans séance dure la veille.";
   else if (wk >= TEST.everyWk) when = `Dernier test il y a ${wk} semaines : refais-en un.`;
   else when = `Dernier test le ${dLong(o.lastTest)} ; le suivant dans ${TEST.everyWk - wk} semaine${TEST.everyWk - wk > 1 ? "s" : ""} (un toutes les ${TEST.everyWk} semaines).`;
   const flag = o.auto && o.auto.flag ? ` Ton seuil calculé s'écarte de ${Math.abs(o.auto.gap)} s/km de ton 10 km prédit : un test tranchera.` : "";

@@ -26,7 +26,9 @@ function device(name, pre = {}) {
   };
   return { name, store, get, set, del, sync, queue, refreshed, doc, P: win.PlanSync._ };
 }
-const mon = "2026-10-12";   // lundi de la semaine de test (date système = 16/10/2026 : dans la fenêtre)
+// lundi de la semaine en cours : toujours dans la fenêtre des 8 semaines suivies (une date fixe en sortait au bout de 2 mois)
+const mon = (() => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
 let t = Date.now(); const realNow = Date.now; Date.now = () => (t += 5);   // horloge qui avance : deux écritures n'ont jamais le même ts
 
 // ---------------------------------------------------------------- 1. jeudi sur le Mac, vendredi sur le téléphone : les deux sont gardés
@@ -101,7 +103,7 @@ let t = Date.now(); const realNow = Date.now; Date.now = () => (t += 5);   // ho
   tel.set(`planWk:2026-06-01`, { v: 2, items: [] }); assert.equal(Object.keys(tel.queue).filter(i => i.startsWith("planWk")).length, 0, "semaine de plus de 8 semaines : pas envoyée");
   tel.set(`planWk:${mon}`, { v: 2, items: ["x".repeat(41000)] }); assert.ok(!(`planWk:${mon}` in tel.queue), "trop gros pour une cellule : pas envoyé");
   // valeurs refusées à la réception
-  const bad = [{ id: "planFtp", ts: 1e15, v: 9999 }, { id: "planCfg", ts: 1e15, v: { days: [] } }, { id: "tab", ts: 1e15, v: "x" }, { id: "soStart", ts: 1e15, v: [48, -1] }, { id: "planOv:2026-10-12:9", ts: 1e15, v: {} }];
+  const bad = [{ id: "planFtp", ts: 1e15, v: 9999 }, { id: "planCfg", ts: 1e15, v: { days: [] } }, { id: "tab", ts: 1e15, v: "x" }, { id: "soStart", ts: 1e15, v: [48, -1] }, { id: `planOv:${mon}:9`, ts: 1e15, v: {} }];
   tel.P.apply(bad); assert.equal(tel.get("planFtp"), 260); assert.equal(tel.get("tab"), undefined); assert.equal(tel.get("soStart"), undefined);
   // modifications faites hors ligne : envoyées au retour
   tel.set("bwAge", "20-29"); tel.set("planFtp", 270);
