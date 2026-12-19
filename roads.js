@@ -14,11 +14,21 @@ const isOut = a => a.t === "Ride" ? a.tr !== 1 && !/whoosh|zwift|home ?trainer|r
 // filtre de l'onglet → activités de la carte (home trainer : pas de carte)
 const pick = sp => sp === "bike" || sp === "out" ? a => a.t === "Ride" : sp === "run" ? a => RUNK.has(a.tk) : sp === "all" ? () => true : null;
 
+// Leaflet : le chargeur de sortie.js (un seul chargement pour tout le site) ; s'il manque (ancien sortie.js encore en cache), le nôtre
+let LEAF = null;
+function leaflet() {
+  if (window.L) return Promise.resolve();
+  if (window.Sortie?.leaflet) return Sortie.leaflet();
+  return LEAF || (LEAF = new Promise((ok, ko) => { const B = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/";
+    const c = document.createElement("link"); c.rel = "stylesheet"; c.href = B + "leaflet.min.css"; document.head.appendChild(c);
+    const j = document.createElement("script"); j.src = B + "leaflet.min.js"; j.onload = ok; j.onerror = () => { LEAF = null; ko(new Error("Leaflet")); }; document.head.appendChild(j); }));
+}
 function unpack(p) { const out = []; let a = 0, o = 0; for (let i = 0; i < p.length; i += 2) { a += p[i]; o += p[i + 1]; out.push([a / 1e4, o / 1e4]); } return out; }
 async function getJ(u) { try { const r = await fetch(u, { cache: "no-cache" }); return r.ok ? await r.json() : {}; } catch (e) { return {}; } }
 function load() {
   return ST.raw ? Promise.resolve(ST.raw) : ST.busy || (ST.busy = Promise.all([getJ("data/routes.json"), getJ("data/explore.json")]).then(([r, x]) => {
     const m = new Map(); for (const k in r) if (r[k]) m.set(k, r[k]); for (const k in x) if (x[k] && !m.has(k)) m.set(k, unpack(x[k]));
+    ST.known = new Set([...Object.keys(r), ...Object.keys(x)]);   // null = déjà demandé, sans tracé (pas de GPS, ou trop court une fois coupé)
     return ST.raw = m; }));
 }
 
@@ -66,13 +76,13 @@ async function draw(card, acts, sp) {
   const byId = new Map(acts.map(a => [String(a.id), a])), list = [], out = acts.filter(a => f(a) && isOut(a));
   out.forEach(a => { const p = raw.get(String(a.id)); if (p && p.length > 1) list.push({ id: a.id, dt: a.dt, foot: FOOT.has(a.tk), pts: p }); });
   list.sort((a, b) => a.dt - b.dt);
-  const missing = out.filter(a => !raw.has(String(a.id)) && a.m > 2000 && a.dt > new Date(2025, 2, 1)).length;   // rien de récupérable avant l'historique Garmin
+  const missing = out.filter(a => !ST.known.has(String(a.id)) && a.m > 2000 && a.dt > new Date(2025, 2, 1)).length;   // rien de récupérable avant l'historique Garmin
   const s = ST.stats[sp] || (ST.stats[sp] = stats(list, Date.now()));
   card.querySelector("#roadsAns").innerHTML = answer(s, sp, list[0] ? list[0].dt : new Date(), missing);
   if (!list.length) { el.remove(); return; }
-  try { await window.Sortie.leaflet(); } catch (e) { el.innerHTML = `<p class="note">Carte indisponible.</p>`; return; }
+  try { await leaflet(); } catch (e) { console.warn("Routes parcourues : Leaflet", e); el.innerHTML = `<p class="note">Carte indisponible : la bibliothèque de carte ne s'est pas chargée. Recharge la page.</p>`; return; }
   if (!card.isConnected || el._map) return;
-  const map = el._map = L.map(el, { preferCanvas: true, zoomSnap: .25 }); window.Sortie.baseLayers(map);
+  const map = el._map = L.map(el, { preferCanvas: true, zoomSnap: .25 }); if (window.Sortie?.baseLayers) Sortie.baseLayers(map); else L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(map);
   const lines = g => list.filter(g).map(r => r.pts);
   const w = () => map.getZoom() >= 13 ? 3.5 : 2.5;
   const L1 = L.polyline(lines(r => !r.foot), { color: COL.bike, weight: w(), opacity: .9, interactive: false }).addTo(map);
