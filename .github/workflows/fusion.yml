@@ -1,0 +1,20 @@
+name: Fusion MyWhoosh (ponctuel)
+on:
+  push:
+    branches: [claude/project-thread-9m0t0e]
+permissions:
+  contents: read
+jobs:
+  fusion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install --quiet "garminconnect>=0.3.17,<0.4" fit-tool fitdecode requests
+      - env:
+          MYWHOOSH_EMAIL: ${{ secrets.MYWHOOSH_EMAIL }}
+          MYWHOOSH_PASSWORD: ${{ secrets.MYWHOOSH_PASSWORD }}
+        run: python scripts/fusion_mywhoosh.py
+      - uses: actions/upload-artifact@v4
+        with: { name: fusion, path: out/, retention-days: 1 }
