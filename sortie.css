@@ -261,3 +261,12 @@
 #sortie .abhint{margin-top:6px}
 #sortie .abpin span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font:800 12px/1 var(--font-num);border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:grab}
 #sortie .abpin .a{background:#16a34a}#sortie .abpin .b{background:#222226}#sortie .abpin .v{background:#fc4c02;width:22px;height:22px;margin:2px}
+/* filtres de la carte du parcours */
+#sortie .somapf{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
+#sortie .somapf .chips{align-items:center;flex-wrap:wrap;overflow:visible}
+#sortie .somapf .chip{flex:0 0 auto;font-size:13px;padding:6px 12px;min-height:34px}
+#sortie .somapf .chip small{opacity:.7;margin-left:2px}
+#sortie .somapf .chip:disabled{opacity:.4;cursor:default}
+#sortie .somapl{flex:0 0 auto;font-size:13px;color:var(--muted);min-width:58px}
+#sortie .somapc .chip{font-size:12px;min-height:30px;padding:4px 10px}
+#sortie .sokm b{display:block;text-align:center;font-size:11px;font-weight:800;color:#222226;background:#fff;border:1.5px solid #222226;border-radius:var(--r-sm);padding:0 3px;box-shadow:0 1px 3px rgba(0,0,0,.25)}

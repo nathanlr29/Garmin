@@ -137,7 +137,7 @@ Demande de Nathan du 29/10/2026 (« booster Breizh Watts » avec des API gratuit
   - un commerce qui sert aux deux devient « eau + ravito ».
   - La carte Nutrition indique où remplir les bidons.
 - **Affichage** :
-  - par défaut, seuls les **arrêts conseillés** (et les lieux à voir) sont sur la carte et le profil ; « Tous les points le long du tracé » est replié (`soStopAll`) : déplié, tous les points apparaissent ;
+  - **filtres de la carte** (demande de Nathan du 19/12/2026, rangée `#soMapF` au-dessus de la carte « Vent sur le parcours », `renderMapF` de sortie.js, clé `soMapF` = `{s, c, w, k}`, appareil seulement) : **Arrêts** Aucun · Conseillés (défaut, + lieux à voir) · Mes choix (points cochés « GPS », donc ce qui part à l'export) · Tous (avec les puces de catégorie, mêmes que la liste, `soStopCat`), nombre de points par choix (`Arrets.mapState`, `setMode`, `toggleCat`) ; **Afficher** Montées (défaut), Vent (flèches, défaut), Bornes km (tous les 5, 10 ou 20 km selon la longueur, heure de passage au survol ; désactivé par défaut) : calques Leaflet (`SO.grp`) masqués sans recalcul. Le profil suit le même filtre d'arrêts. « Tous les points le long du tracé » (`soStopAll`) ne règle plus que le repli de la liste ; toucher un point masqué de la liste l'affiche sur la carte (`ST.focus`) ;
   - carte : marqueurs par catégorie, les conseillés en plus gros ;
   - filtres par catégorie (`soStopCat`) ;
   - liste compacte : 10 points, puis « Afficher tout » ;

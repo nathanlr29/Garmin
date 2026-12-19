@@ -21,7 +21,9 @@ const WMO = c => c == null ? "" : c === 0 ? "Ciel clair" : c === 1 ? "Peu nuageu
 const COL = { face: "#e5484d", travers: "#f2a20d", dos: "#16a34a", calme: "#8e8e93" };   // vent (aussi sur la carte : couleurs en clair, pas de variables CSS pour Leaflet)
 const CAT = [["HC", 80000, "#8b2fc9"], ["1", 64000, "#d6245a"], ["2", 32000, "#ff2e2e"], ["3", 16000, "#ff6a2a"], ["4", 8000, "#e09a00"], ["", 3500, "#8e8e93"]];
 
-const SO = { route: null, P: null, climbs: null, wx: null, wxKey: null, res: null, map: null, layers: [], hover: null, busy: false };
+const SO = { route: null, P: null, climbs: null, wx: null, wxKey: null, res: null, map: null, layers: [], grp: {}, hover: null, busy: false };
+// filtres de la carte du parcours (cet appareil) : montées, flèches de vent, bornes km ; les arrêts affichés sont réglés dans arrets.js (même clé, champ s)
+const K_MAPF = "soMapF", mapF = () => ({ c: true, w: true, k: false, ...LS.get(K_MAPF, {}) });
 
 // ------------------------------------------------------------------ Géométrie
 function dist(a, b) { const dl = rad(b[0] - a[0]), dn = rad(b[1] - a[1]); const x = Math.sin(dl / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dn / 2) ** 2; return 2 * 6371e3 * Math.asin(Math.sqrt(x)); }
@@ -345,7 +347,7 @@ function shell() {
       <div class="grid">
         <section class="span12"><div class="tiles sotiles" id="soTiles"></div></section>
         <section class="card span12 soverdict" id="soVerdict"></section>
-        <section class="card span8"><h2>Vent sur le parcours <span class="legend"><span><i style="background:${COL.face}"></i>face</span><span><i style="background:${COL.travers}"></i>côté</span><span><i style="background:${COL.dos}"></i>dos</span><span><i style="background:${COL.calme}"></i>faible</span></span></h2><div id="soMap"></div><p class="note">Flèches : sens du vent prévu (à 10 m du sol, au guidon c'est souvent un peu moins, surtout entre les talus).</p></section>
+        <section class="card span8"><h2>Vent sur le parcours <span class="legend"><span><i style="background:${COL.face}"></i>face</span><span><i style="background:${COL.travers}"></i>côté</span><span><i style="background:${COL.dos}"></i>dos</span><span><i style="background:${COL.calme}"></i>faible</span></span></h2><div class="somapf" id="soMapF"></div><div id="soMap"></div><p class="note">Flèches : sens du vent prévu (à 10 m du sol, au guidon c'est souvent un peu moins, surtout entre les talus).</p></section>
         <section class="card span4"><h2>Meilleur créneau <small id="soBestInfo"></small></h2><div id="soBest"></div></section>
         <section class="card span12"><h2>Profil <small id="soProfInfo"></small></h2><div id="soProf"></div></section>
         <section class="card span12"><h2>Arrêts sur le parcours <small id="soStopInfo"></small></h2><div id="soStops"><p class="note">${window.Arrets ? "Recherche des points d'arrêt…" : "Points d'arrêt indisponibles : recharge la page, ou mets à jour ton navigateur."}</p></div></section>
@@ -494,7 +496,7 @@ async function compute() {
     ctx: () => IA.textOf(["#soTiles", "#soVerdict", "#soClimbs", "#soTips", "#soNut", "#soStops .stadv"]) });
   // points d'arrêt (OpenStreetMap) : en dernier, la sortie s'affiche même si le service ne répond pas
   if (window.Arrets && SO.res === res) Arrets.update({ P, r: res, map: SO.map, nut: SO.nut, route: SO.route,
-    onDone: () => { if (SO.res === res) { renderProfile(res); renderNutrition(res); } }, onIcons: () => { if (SO.res === res) renderProfile(res); } });
+    onDone: () => { if (SO.res === res) { renderProfile(res); renderNutrition(res); renderMapF(); } }, onIcons: () => { if (SO.res === res) { renderProfile(res); renderMapF(); } } });
 }
 
 function renderTiles(r, err) {
@@ -561,11 +563,19 @@ async function renderMap(r, wx) {
     const c = !w ? "#fc4c02" : w.ws < 8 ? COL.calme : r.Hd[mid] > w.ws * .5 ? COL.face : r.Hd[mid] < -w.ws * .5 ? COL.dos : COL.travers;
     add(L.polyline(P.slice(i, j + 1).map(p => [p.lat, p.lon]), { color: c, weight: 5, opacity: 1, lineCap: "round" }));
   }
-  // montées
-  SO.climbs.forEach((c, k) => add(L.polyline(P.slice(c.lo, c.hi + 1).map(p => [p.lat, p.lon]), { color: c.col, weight: 3, opacity: .9, dashArray: "1 7" })));
-  SO.climbs.forEach((c, k) => add(L.marker([P[c.hi].lat, P[c.hi].lon], { icon: L.divIcon({ className: "soclimb", html: `<span style="background:${c.col}">${c.cat || "▲"}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).bindTooltip(`Montée ${k + 1} · ${fmt(c.len / 1000, 1)} km à ${fmt(c.avg, 1)} %`)));
+  // calques que l'on peut masquer (filtres au-dessus de la carte) : montées, vent, bornes kilométriques
+  const F = mapF(), grp = k => { const g = L.layerGroup(); SO.layers.push(g); SO.grp[k] = g; if (F[k]) g.addTo(SO.map); return g; };
+  SO.grp = {};
+  const gc = grp("c"), gw = grp("w"), gk = grp("k");
+  SO.climbs.forEach((c, k) => L.polyline(P.slice(c.lo, c.hi + 1).map(p => [p.lat, p.lon]), { color: c.col, weight: 3, opacity: .9, dashArray: "1 7" }).addTo(gc));
+  SO.climbs.forEach((c, k) => L.marker([P[c.hi].lat, P[c.hi].lon], { icon: L.divIcon({ className: "soclimb", html: `<span style="background:${c.col}">${c.cat || "▲"}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).bindTooltip(`Montée ${k + 1} · ${fmt(c.len / 1000, 1)} km à ${fmt(c.avg, 1)} %`).addTo(gc));
   // flèches de vent aux points météo, à l'heure de passage
-  if (wx) wx.S.filter((_, i, a) => a.length <= 9 || i % Math.ceil(a.length / 9) === 0).forEach(p => { const k = Math.min(P.length - 1, Math.round(p.d / STEP)), w = r.W[k] || wxAt(wx, p.d, r.T[k]); if (w) add(L.marker([p.lat, p.lon], { icon: arrowIcon(w), interactive: false })); });
+  if (wx) wx.S.filter((_, i, a) => a.length <= 9 || i % Math.ceil(a.length / 9) === 0).forEach(p => { const k = Math.min(P.length - 1, Math.round(p.d / STEP)), w = r.W[k] || wxAt(wx, p.d, r.T[k]); if (w) L.marker([p.lat, p.lon], { icon: arrowIcon(w), interactive: false }).addTo(gw); });
+  // bornes kilométriques (tous les 5, 10 ou 20 km selon la longueur), heure de passage au survol
+  const km = P[P.length - 1].d / 1000, ev = km < 40 ? 5 : km <= 200 ? 10 : 20;
+  for (let d = ev; d < km - ev / 3; d += ev) { const k = Math.min(P.length - 1, Math.round(d * 1000 / STEP)), q = P[k];
+    L.marker([q.lat, q.lon], { icon: L.divIcon({ className: "sokm", html: `<b>${d}</b>`, iconSize: [30, 18], iconAnchor: [15, 9] }), zIndexOffset: 200 }).bindTooltip(`km ${d}${r.T[k] ? ` · passage vers ${hm(new Date(r.T[k]))}` : ""}`).addTo(gk); }
+  renderMapF();
   add(L.circleMarker([P[0].lat, P[0].lon], { radius: 7, color: "#fff", weight: 3, fillColor: "#16a34a", fillOpacity: 1 }).bindTooltip("Départ"));
   add(L.circleMarker([P[P.length - 1].lat, P[P.length - 1].lon], { radius: 6, color: "#fff", weight: 3, fillColor: "#222226", fillOpacity: 1 }).bindTooltip("Arrivée"));
   SO.hover = add(L.circleMarker([P[0].lat, P[0].lon], { radius: 7, color: "#fff", weight: 3, fillColor: "#fc4c02", opacity: 0, fillOpacity: 0 }));
@@ -574,6 +584,20 @@ async function renderMap(r, wx) {
   frame(); requestAnimationFrame(frame); setTimeout(frame, 120);
 }
 
+// Filtres au-dessus de la carte : quels arrêts (aucun, conseillés, cochés « GPS », tous), puis montées, vent, bornes km
+function renderMapF() {
+  const box = $("soMapF"); if (!box || !SO.P) return;
+  const F = mapF(), A = window.Arrets && Arrets.mapState ? Arrets.mapState() : null, nC = (SO.climbs || []).length;
+  const ch = (attr, on, txt, n, dis) => `<button type="button" class="chip" ${attr} aria-pressed="${!!on}"${dis ? " disabled" : ""}>${txt}${n != null ? ` <small>${n}</small>` : ""}</button>`;
+  const modes = [["none", "Aucun"], ["adv", "Conseillés"], ["gps", "Mes choix"], ["all", "Tous"]];
+  box.innerHTML = `${A ? `<div class="chips" role="group" aria-label="Arrêts sur la carte"><span class="somapl">Arrêts</span>${modes.map(([m, l]) => ch(`data-ms="${m}"`, A.mode === m, l, m === "none" ? null : A.n[m])).join("")}</div>
+    ${A.mode === "all" && A.cats.length ? `<div class="chips somapc" role="group" aria-label="Catégories sur la carte">${A.cats.map(c => `<button type="button" class="chip" data-mc="${c.k}" aria-pressed="${c.on}" style="--c:${c.col}">${c.ic} ${c.l} <small>${c.n}</small></button>`).join("")}</div>` : ""}` : ""}
+    <div class="chips" role="group" aria-label="Calques de la carte"><span class="somapl">Afficher</span>${ch('data-ml="c"', F.c, "Montées", nC, !nC)}${ch('data-ml="w"', F.w, "Vent", null, !SO.res || !SO.res.ok)}${ch('data-ml="k"', F.k, "Bornes km")}</div>`;
+  box.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => Arrets.setMode(b.dataset.ms));
+  box.querySelectorAll("[data-mc]").forEach(b => b.onclick = () => Arrets.toggleCat(b.dataset.mc));
+  box.querySelectorAll("[data-ml]").forEach(b => b.onclick = () => { const k = b.dataset.ml, f = LS.get(K_MAPF, {}); f[k] = !mapF()[k]; LS.set(K_MAPF, f);
+    const g = SO.grp[k]; if (g && SO.map) { if (f[k]) g.addTo(SO.map); else g.remove(); } renderMapF(); });
+}
 function renderProfile(r) {
   const IC = window.Arrets ? Arrets.icons() : [];
   const P = SO.P, box = $("soProf"), Wd = Math.max(320, box.clientWidth || 800), H = IC.length ? 210 : 190, pl = 34, pr = 8, pt = IC.length ? 30 : 10, pb = 34;

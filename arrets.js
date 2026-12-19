@@ -555,8 +555,12 @@ function setGps(id, v) { const s = LS.get(K_GPS, {}), sig = ST.sig; s[sig] = { .
 // ------------------------------------------------------------------ Affichage
 const K_CAT = "soStopCat";
 const K_DEC = "soDecouv", decouv = () => LS.get(K_DEC, false) === true;
-const K_ALL = "soStopAll", allOn = () => LS.get(K_ALL, false) === true;   // liste complète dépliée : tous les points sur la carte et le profil
-const shownOnMap = (p, on, advIds) => advIds.has(p.id) || (p.cat === "voir" ? on.voir : allOn() && on[p.cat]);
+const K_ALL = "soStopAll", allOn = () => LS.get(K_ALL, false) === true;   // liste complète dépliée (la carte suit le filtre ci-dessous)
+// points sur la carte et le profil, selon le filtre de la carte (soMapF.s) : aucun, conseillés (+ lieux à voir), cochés « GPS », tous (catégories choisies)
+const K_MAPF = "soMapF", MODES = ["none", "adv", "gps", "all"];
+const mode = () => { const m = LS.get(K_MAPF, {}).s; return MODES.includes(m) ? m : "adv"; };
+const inMode = (p, on, advIds, m) => m === "none" ? false : m === "gps" ? gpsOn(p) : m === "all" ? !!on[p.cat] : advIds.has(p.id) || (p.cat === "voir" && on.voir);
+const shownOnMap = (p, on, advIds) => p.id === ST.focus || inMode(p, on, advIds, mode());
 const catsOn = () => ({ eau: true, ravito: true, wc: true, repa: true, ...LS.get(K_CAT, {}), voir: decouv() && LS.get(K_CAT, {}).voir !== false });
 function iconHtml(p, big) { const c = CATS[p.cat]; return `<span class="stmk${big ? " big" : ""}" style="--c:${c.col}">${KINDS[p.k].ic}</span>`; }
 function tipHtml(p) { const st = statusTxt(p), h = (p.hrs ?? hoursLine(p)).replace(/, vois Google Maps$/, ""); return `<b>${esc(p.name)}</b><br>${KINDS[p.k].l} · km ${fmt(p.km, 1)} · vers ${hm(p.t0)}<br>à ${fmt(p.off)} m du tracé${st ? `<br>${esc(st)}` : ""}${h ? `<br>${esc(h)}` : ""}`; }
@@ -599,11 +603,13 @@ function render() {
     <p class="note">Données OpenStreetMap${gKey() ? ", commerces au moment du ravito vérifiés et complétés sur Google (« (Google) » sur les horaires)" : ""}, à vérifier sur place (horaires et robinets peuvent changer). Coche « GPS » pour l'ajouter à l'export ; les arrêts conseillés y sont déjà.</p>
     ${gHtml()}${HELP}`;
   box.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { const k = b.dataset.cat, c = LS.get(K_CAT, {}); c[k] = !catsOn()[k]; LS.set(K_CAT, c); render(); drawMap(); ST.ctx.onIcons && ST.ctx.onIcons(); });
-  box.querySelectorAll("[data-gps]").forEach(i => i.onchange = () => { setGps(i.dataset.gps, i.checked); box.querySelectorAll(`[data-gps="${i.dataset.gps}"]`).forEach(x => x.checked = i.checked); });
-  box.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const m = ST.mk && ST.mk[b.dataset.go], map = ST.ctx.map; if (!m || !map) return;
+  box.querySelectorAll("[data-gps]").forEach(i => i.onchange = () => { setGps(i.dataset.gps, i.checked); box.querySelectorAll(`[data-gps="${i.dataset.gps}"]`).forEach(x => x.checked = i.checked); redraw(); });
+  box.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const id = b.dataset.go;
+    if (!(ST.mk && ST.mk[id])) { ST.focus = id; drawMap(); }   // point masqué par le filtre de la carte : affiché le temps qu'on le regarde
+    const m = ST.mk && ST.mk[id], map = ST.ctx.map; if (!m || !map) return;
     map.setView(m.getLatLng(), Math.max(map.getZoom(), 14)); m.openTooltip();
     const rc = map.getContainer().getBoundingClientRect(); if (rc.bottom < 0 || rc.top > innerHeight) map.getContainer().scrollIntoView({ behavior: "smooth", block: "center" }); });
-  $("stAll").ontoggle = e => { if (e.target.open === allOn()) return; LS.set(K_ALL, e.target.open); drawMap(); ST.ctx.onIcons && ST.ctx.onIcons(); };
+  $("stAll").ontoggle = e => { if (e.target.open !== allOn()) LS.set(K_ALL, e.target.open); };
   box.querySelectorAll("[data-gchk]").forEach(b => b.onclick = () => { b.disabled = true; b.textContent = "vérification…"; gOne(b.dataset.gchk); });
   gBind(box);
   if ($("stMore")) $("stMore").onclick = () => { ST.showAll = true; render(); };
@@ -720,7 +726,7 @@ async function findVoir(seq) {
 // appelé par sortie.js après chaque calcul ; ctx = { P, r, map, nut, route, onDone, onIcons }
 async function update(ctx, retry) {
   const seq = ++ST.seq; ST.ctx = ctx;
-  const sig = sigOf(ctx.route); if (sig !== ST.sig) { ST.sig = sig; ST.gps = (LS.get(K_GPS, {})[sig]) || {}; ST.showAll = false; }
+  const sig = sigOf(ctx.route); if (sig !== ST.sig) { ST.sig = sig; ST.gps = (LS.get(K_GPS, {})[sig]) || {}; ST.showAll = false; ST.focus = null; }
   const voir = decouv(), L_ = corridor(ctx.P, voir ? VOIR : NEAR + 50); if (!L_) { ST.poi = []; ST.err = ""; annotate(); render(); return; }
   const key = hash(voir + "|" + L_);
   if (key !== ST.key || retry) { ST.poi = null; ST.err = ""; ST.list = []; ST.adv = []; ST.voirSel = null; ST.voirErr = ""; render(); drawMap();
@@ -761,7 +767,17 @@ function gpsPoints() {
     return { lat: +q.lat.toFixed(6), lon: +q.lon.toFixed(6), d: q.d, t: r.T[p.i], name: shortName(p), type: K.fit || "generic", sym: K.sym || "Flag, Blue",
       desc: `${p.name}${p.name === K.l ? "" : ` · ${K.l}`} · km ${fmt(p.km, 1)} · vers ${hm(p.t0)} · à ${fmt(p.off)} m du tracé${st ? " · " + st : ""}`, adv: ST.adv.some(a => a.p.id === p.id) }; });
 }
+// filtre de la carte (sortie.js dessine les boutons)
+function redraw() { drawMap(); ST.ctx && ST.ctx.onIcons && ST.ctx.onIcons(); }
+function mapState() {
+  if (!ST.ctx || !ST.poi) return null;
+  const on = catsOn(), adv = new Set(ST.adv.map(a => a.p.id)), L_ = ST.list, n = {};
+  MODES.forEach(m => { n[m] = L_.filter(p => inMode(p, on, adv, m)).length; });
+  return { mode: mode(), n, cats: Object.entries(CATS).filter(([k]) => k !== "voir" || decouv()).map(([k, c]) => ({ k, l: c.l, ic: c.ic, col: c.col, on: !!on[k], n: L_.filter(p => p.cat === k).length })) };
+}
+function setMode(m) { if (!MODES.includes(m)) return; const f = LS.get(K_MAPF, {}); f.s = m; LS.set(K_MAPF, f); ST.focus = null; redraw(); }
+function toggleCat(k) { const c = LS.get(K_CAT, {}); c[k] = !catsOn()[k]; LS.set(K_CAT, c); render(); redraw(); }
 // pour la carte Nutrition : où remplir les bidons
 function advice() { return ST.ctx && ST.poi ? ST.adv : []; }
-window.Arrets = { update, icons, advice, gpsPoints, _shortName: shortName, _voirKind: voirKind, _anecdote: anecdote, _ohSimple: ohSimple, _hoursLine: hoursLine, _ohBrief: ohBrief, _gmapsUrl: gmapsUrl, _webUrl: webUrl, _telOf: telOf, _linksHtml: linksHtml, _osmUrl: osmUrl, _place: place, _advise: advise, _corridor: corridor, _overpass: overpass, _fetchPois: fetchPois, _kindOf: kindOf, _gMatch: gMatch, _gDay: gDay, _gApply: gApply, _gErrTxt: gErrTxt, _gTowns: gTowns, _gMerge: gMerge, _gTags: gTags };
+window.Arrets = { update, icons, advice, gpsPoints, mapState, setMode, toggleCat, _shortName: shortName, _voirKind: voirKind, _anecdote: anecdote, _ohSimple: ohSimple, _hoursLine: hoursLine, _ohBrief: ohBrief, _gmapsUrl: gmapsUrl, _webUrl: webUrl, _telOf: telOf, _linksHtml: linksHtml, _osmUrl: osmUrl, _place: place, _advise: advise, _corridor: corridor, _overpass: overpass, _fetchPois: fetchPois, _kindOf: kindOf, _gMatch: gMatch, _gDay: gDay, _gApply: gApply, _gErrTxt: gErrTxt, _gTowns: gTowns, _gMerge: gMerge, _gTags: gTags };
 })();
