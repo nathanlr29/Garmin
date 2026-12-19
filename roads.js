@@ -1,7 +1,8 @@
 // Carte « Routes parcourues » de l'onglet Activités (demande de Nathan du 19/12/2026, façon Wandrer) :
 // toutes les routes déjà roulées ou courues, les découvertes des 30 derniers jours en bleu, et les km de routes différentes.
-// Données : data/routes.json (vélo ≥ 20 km) + data/explore.json (le reste des activités dehors, tracés compressés),
-// déjà tronqués autour du départ et de l'arrivée par le workflow. Chargées seulement quand la carte s'affiche.
+// Données (chargées seulement quand la carte s'affiche) : data/tracks.json (tracés complets de toutes les activités Garmin dehors,
+// sans coupe autour du départ, choix de Nathan du 19/12/2026), à défaut data/routes.json et data/explore.json (anciens tracés coupés,
+// le temps que tracks.json se remplisse), plus data/strava.json (historique Strava d'avant Garmin, 2020 → mars 2025).
 (() => {
 const FOOT = new Set(["running", "trail_running", "track_running", "walking", "hiking"]);
 const RUNK = new Set(["running", "trail_running", "track_running"]);
@@ -12,6 +13,7 @@ const nf = (n, d = 0) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits:
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const isOut = a => a.t === "Ride" ? a.tr !== 1 && !/whoosh|zwift|home ?trainer|rouvy/i.test(a.n || "") : FOOT.has(a.tk);
 // filtre de l'onglet → activités de la carte (home trainer : pas de carte)
+const pickS = sp => sp === "bike" || sp === "out" ? s => s === "bike" : sp === "run" ? s => s === "run" : sp === "all" ? () => true : null;   // historique Strava
 const pick = sp => sp === "bike" || sp === "out" ? a => a.t === "Ride" : sp === "run" ? a => RUNK.has(a.tk) : sp === "all" ? () => true : null;
 
 // Leaflet : le chargeur de sortie.js (un seul chargement pour tout le site) ; s'il manque (ancien sortie.js encore en cache), le nôtre
@@ -26,9 +28,11 @@ function leaflet() {
 function unpack(p) { const out = []; let a = 0, o = 0; for (let i = 0; i < p.length; i += 2) { a += p[i]; o += p[i + 1]; out.push([a / 1e4, o / 1e4]); } return out; }
 async function getJ(u) { try { const r = await fetch(u, { cache: "no-cache" }); return r.ok ? await r.json() : {}; } catch (e) { return {}; } }
 function load() {
-  return ST.raw ? Promise.resolve(ST.raw) : ST.busy || (ST.busy = Promise.all([getJ("data/routes.json"), getJ("data/explore.json")]).then(([r, x]) => {
-    const m = new Map(); for (const k in r) if (r[k]) m.set(k, r[k]); for (const k in x) if (x[k] && !m.has(k)) m.set(k, unpack(x[k]));
-    ST.known = new Set([...Object.keys(r), ...Object.keys(x)]);   // null = déjà demandé, sans tracé (pas de GPS, ou trop court une fois coupé)
+  return ST.raw ? Promise.resolve(ST.raw) : ST.busy || (ST.busy = Promise.all(["tracks", "routes", "explore", "strava"].map(f => getJ(`data/${f}.json`))).then(([t, r, x, sv]) => {
+    const m = new Map(); for (const k in t) if (t[k]) m.set(k, unpack(t[k]));
+    for (const k in r) if (r[k] && !m.has(k)) m.set(k, r[k]); for (const k in x) if (x[k] && !m.has(k)) m.set(k, unpack(x[k]));
+    ST.full = new Set(Object.keys(t));   // déjà demandé en tracé complet (null = pas de GPS)
+    ST.strava = Object.entries(sv).map(([id, v]) => ({ id: "s" + id, dt: new Date(v.d + "T12:00:00"), s: v.s, foot: v.s !== "bike", pts: unpack(v.p) }));
     return ST.raw = m; }));
 }
 
@@ -61,13 +65,13 @@ function answer(s, sp, first, missing) {
   const share = Math.round(s.uniq / s.tot * 100);
   return `<b>${nf(s.uniq)} km de routes différentes</b> ${what} depuis ${MOIS[first.getMonth()]} ${first.getFullYear()}, sur ${nf(s.tot)} km parcourus (${share} % de routes différentes, le reste tu le connais déjà).`
     + (s.nRecent ? ` Ces 30 derniers jours : <b>${nf(s.newRecent)} km de routes nouvelles</b> en ${s.nRecent} sortie${s.nRecent > 1 ? "s" : ""}, en bleu.` : " Rien de nouveau ces 30 derniers jours.")
-    + (missing ? ` La carte se complète : encore ${missing} activité${missing > 1 ? "s" : ""} à récupérer${missing > 30 ? ", d'ici une ou deux mises à jour" : ", à la prochaine mise à jour"}.` : "");
+    + (missing ? ` La carte se complète : encore ${missing} tracé${missing > 1 ? "s" : ""} à récupérer en entier${missing > 30 ? ", d'ici une ou deux mises à jour" : ", à la prochaine mise à jour"}.` : "");
 }
 
 function html(sp) {
   if (!pick(sp)) return "";
   const leg = `<span class="legend">${sp !== "run" ? `<span><i style="background:${COL.bike}"></i>vélo</span>` : ""}${sp === "all" || sp === "run" ? `<span><i style="background:${COL.foot}"></i>à pied</span>` : ""}<span><i style="background:${COL.new}"></i>nouvelles (30 j)</span></span>`;
-  return `<section class="card span12 roads" id="roads" data-fold="aRoads" data-fold-open><h2>Routes parcourues ${leg}</h2><p class="fold-keep afk" id="roadsAns">Touche pour voir toutes les routes que tu as déjà parcourues.</p><div id="roadsMap"></div><p class="note" id="roadsNote">Tracés tronqués de 1 à 2 km autour du départ et de l'arrivée, comme partout sur le site.</p></section>`;
+  return `<section class="card span12 roads" id="roads" data-fold="aRoads" data-fold-open><h2>Routes parcourues ${leg}</h2><p class="fold-keep afk" id="roadsAns">Touche pour voir toutes les routes que tu as déjà parcourues.</p><div id="roadsMap"></div><p class="note" id="roadsNote">Tracés complets, départ et arrivée compris. Avant le 27 mars 2025 : ton historique Strava.</p></section>`;
 }
 
 async function draw(card, acts, sp) {
@@ -75,8 +79,9 @@ async function draw(card, acts, sp) {
   const raw = await load(); if (!card.isConnected) return;
   const byId = new Map(acts.map(a => [String(a.id), a])), list = [], out = acts.filter(a => f(a) && isOut(a));
   out.forEach(a => { const p = raw.get(String(a.id)); if (p && p.length > 1) list.push({ id: a.id, dt: a.dt, foot: FOOT.has(a.tk), pts: p }); });
+  const fs = pickS(sp); ST.strava.forEach(r => { if (fs(r.s)) list.push(r); });
   list.sort((a, b) => a.dt - b.dt);
-  const missing = out.filter(a => !ST.known.has(String(a.id)) && a.m > 2000 && a.dt > new Date(2025, 2, 1)).length;   // rien de récupérable avant l'historique Garmin
+  const missing = out.filter(a => !ST.full.has(String(a.id)) && a.m > 2000 && a.dt > new Date(2025, 2, 1)).length;   // rien de récupérable avant l'historique Garmin
   const s = ST.stats[sp] || (ST.stats[sp] = stats(list, Date.now()));
   card.querySelector("#roadsAns").innerHTML = answer(s, sp, list[0] ? list[0].dt : new Date(), missing);
   if (!list.length) { el.remove(); return; }

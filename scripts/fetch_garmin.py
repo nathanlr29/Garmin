@@ -43,9 +43,12 @@ ROUTE_MIN_M = 20000
 ROUTE_DAYS = 730
 ROUTES_PER_RUN = 10   # récupérées petit à petit pour ménager Garmin
 # Carte « Routes parcourues » (onglet Activités, demande de Nathan du 19/12/2026) : toutes les activités dehors avec GPS
-# (vélo de toute longueur, course, marche) qui ne sont pas déjà dans routes.json, même découpage de confidentialité
+# (vélo de toute longueur, course, marche), tracés COMPLETS, sans coupe autour du départ ni de l'arrivée (choix de Nathan du
+# 19/12/2026, prévenu que son adresse devient lisible) ; routes.json en est tiré. explore.json (tracés coupés) est
+# l'ancienne version, supprimée quand tracks.json est complet.
+TRACKS_FILE = DATA / "tracks.json"
 EXPLORE_FILE = DATA / "explore.json"
-EXPLORE_POINTS = 250
+EXPLORE_POINTS = 400
 EXPLORE_PER_RUN = 600   # tout l'historique d'un coup (~1 s par tracé)…
 EXPLORE_BUDGET_S = 480  # …dans la limite de 8 min par passage (le job a 30 min, Pages compris) ; la suite au passage suivant
 FOOT_TYPES = {"running", "trail_running", "track_running", "walking", "hiking"}
@@ -173,11 +176,15 @@ def trim_stream_g(g, rnd=random):
     return [p if k in keep else 0 for k, p in enumerate(g)]
 
 
-def private_trace(pts, radius, max_points=MAX_POINTS, rnd=random):
-    """Retire les points proches du départ et de l'arrivée (ton domicile n'apparaît pas)."""
+def private_trace(pts, radius, max_points=MAX_POINTS, rnd=random, cut=True):
+    """Retire les points proches du départ et de l'arrivée (ton domicile n'apparaît pas). cut=False : tracé complet."""
     pts = [p for p in pts if p[0] is not None and p[1] is not None]
     if len(pts) < 10:
         return None
+    if not cut:
+        step = max(1, math.ceil(len(pts) / max_points))
+        keep = pts[::step] + ([pts[-1]] if (len(pts) - 1) % step else [])
+        return [[round(p[0], 4), round(p[1], 4)] for p in keep]
     if radius > 0:
         s, e = pts[0], pts[-1]
         pts = [p for p in pts if dist_m(p, s) > radius and dist_m(p, e) > radius]
@@ -189,7 +196,7 @@ def private_trace(pts, radius, max_points=MAX_POINTS, rnd=random):
     return [[round(p[0], 4), round(p[1], 4)] for p in pts[::step]]
 
 
-def fetch_trace(api, act_id, radius, max_points=MAX_POINTS):
+def fetch_trace(api, act_id, radius, max_points=MAX_POINTS, cut=True):
     try:
         det = api.get_activity_details(str(act_id), maxchart=10, maxpoly=1500)
     except GarminConnectTooManyRequestsError:
@@ -198,7 +205,7 @@ def fetch_trace(api, act_id, radius, max_points=MAX_POINTS):
         print(f"  trace {act_id} indisponible : {e}")
         return False  # erreur : à ne pas mémoriser (None = Garmin n'a pas de GPS), on réessaiera
     poly = ((det or {}).get("geoPolylineDTO") or {}).get("polyline") or []
-    return private_trace([(p.get("lat"), p.get("lon")) for p in poly], radius, max_points)
+    return private_trace([(p.get("lat"), p.get("lon")) for p in poly], radius, max_points, cut=cut)
 
 
 def update_routes(api, acts, radius):
@@ -208,12 +215,15 @@ def update_routes(api, acts, radius):
     want = [a["id"] for a in reversed(acts)
             if a["t"] == "Ride" and not a["tr"] and a["m"] >= ROUTE_MIN_M and a["d"][:10] >= cut
             and not any(w in (a.get("n") or "").lower() for w in NOT_OUTDOOR)]
+    tracks = load(TRACKS_FILE, {})
     out, fetched = {}, 0
     for i in want:
-        if i in routes:
+        if tracks.get(str(i)):
+            out[i] = unpack(tracks[str(i)])   # tracé complet (tracks.json) : rien à redemander à Garmin
+        elif i in routes:
             out[i] = routes[i]
         elif fetched < ROUTES_PER_RUN:
-            t = fetch_trace(api, i, radius, ROUTE_POINTS)  # None = pas de GPS, mémorisé ; False = erreur, réessayée
+            t = fetch_trace(api, i, radius, ROUTE_POINTS, cut=False)  # None = pas de GPS, mémorisé ; False = erreur, réessayée
             if t is not False:
                 out[i] = t
             # shortcut: une sortie qui échoue toujours reprend une des 10 places à chaque passage, à surveiller si ça dure
@@ -242,18 +252,26 @@ def pack(pts):
     return out
 
 
-def update_explore(api, acts, radius):
-    """data/explore.json : tracés des activités dehors absentes de routes.json, les plus récentes d'abord."""
-    routes = load(ROUTES_FILE, {})
-    old = load(EXPLORE_FILE, {})
-    want = [str(a["id"]) for a in reversed(acts) if is_outdoor(a) and a.get("m", 0) > 0 and str(a["id"]) not in routes]
+def unpack(p):
+    out, a, o = [], 0, 0
+    for i in range(0, len(p), 2):
+        a += p[i]
+        o += p[i + 1]
+        out.append([a / 1e4, o / 1e4])
+    return out
+
+
+def update_tracks(api, acts, radius):
+    """data/tracks.json : tracés complets de toutes les activités dehors, les plus récentes d'abord, 8 min par passage au plus."""
+    old = load(TRACKS_FILE, {})
+    want = [str(a["id"]) for a in reversed(acts) if is_outdoor(a) and a.get("m", 0) > 0]
     out, fetched, t0 = {}, 0, time.monotonic()
     for i in want:
         if i in old:
             out[i] = old[i]
         elif fetched < EXPLORE_PER_RUN and time.monotonic() - t0 < EXPLORE_BUDGET_S:
             try:
-                t = fetch_trace(api, int(i), radius, EXPLORE_POINTS)  # None = pas de GPS, mémorisé ; False = erreur, réessayée
+                t = fetch_trace(api, int(i), radius, EXPLORE_POINTS, cut=False)  # None = pas de GPS, mémorisé ; False = erreur, réessayée
             except GarminConnectTooManyRequestsError:
                 print("Routes parcourues : Garmin limite les requêtes (429), le reste au prochain passage.")
                 break  # ce qui est déjà récupéré est gardé
@@ -263,9 +281,12 @@ def update_explore(api, acts, radius):
             time.sleep(0.5)
     out.update({i: old[i] for i in want if i in old and i not in out})  # après un 429 : les tracés déjà là restent
     if out != old:
-        dump(EXPLORE_FILE, out)
+        dump(TRACKS_FILE, out)
     missing = sum(1 for i in want if i not in out)
-    print(f"Routes parcourues : {sum(1 for v in out.values() if v)} tracés, {fetched} récupérés, {missing} restants.")
+    if not missing and EXPLORE_FILE.exists():
+        EXPLORE_FILE.unlink()   # l'ancienne version coupée ne sert plus
+    print(f"Routes parcourues : {sum(1 for v in out.values() if v)} tracés complets, {fetched} récupérés, {missing} restants.")
+    return out
 
 
 # ---------------------------------------------------------------- Activités
@@ -612,7 +633,8 @@ def main():
             print(f"Montre : erreur {type(e).__name__} : {e}")
         # Routes parcourues (onglet Activités) : en dernier, le rattrapage de l'historique peut durer plusieurs minutes
         try:
-            update_explore(api, acts, radius)
+            update_tracks(api, acts, radius)
+            update_routes(api, acts, radius)   # parcours à refaire tirés des tracés complets
         except GarminConnectTooManyRequestsError:
             print("Routes parcourues : Garmin limite les requêtes (429), le reste au prochain passage.")
         except Exception as e:

@@ -834,8 +834,8 @@ class Montre(unittest.TestCase):
                 mt.STATE = old
 
 
-class Explore(unittest.TestCase):
-    """Carte « Routes parcourues » : activités dehors hors routes.json, tracés tronqués et compressés."""
+class Tracks(unittest.TestCase):
+    """Carte « Routes parcourues » : tracés complets de toutes les activités dehors (choix de Nathan du 19/12/2026)."""
     def test_dehors_et_compression(self):
         self.assertTrue(fg.is_outdoor({"t": "Ride", "tr": 0, "n": "Sortie du soir"}))
         self.assertFalse(fg.is_outdoor({"t": "Ride", "tr": 0, "n": "MyWhoosh - Seuil"}))
@@ -843,41 +843,55 @@ class Explore(unittest.TestCase):
         self.assertTrue(fg.is_outdoor({"t": "running", "tk": "running"}))
         self.assertTrue(fg.is_outdoor({"t": "walking", "tk": "walking"}))
         self.assertFalse(fg.is_outdoor({"t": "strength_training", "tk": "strength_training"}))
-        self.assertEqual(fg.pack([[48.1, -1.6], [48.1003, -1.5998]]), [481000, -16000, 3, 2])
+        pts = [[48.1, -1.6], [48.1003, -1.5998]]
+        self.assertEqual(fg.pack(pts), [481000, -16000, 3, 2])
+        self.assertEqual(fg.unpack(fg.pack(pts)), pts)
+
+    def test_trace_complete_sans_coupe(self):
+        pts = [(48.1 + i * 1e-3, -1.6) for i in range(30)]
+        full = fg.private_trace(pts, 400, 400, cut=False)
+        self.assertEqual(full[0], [48.1, -1.6])
+        self.assertEqual(full[-1], [round(48.1 + 29e-3, 4), -1.6])   # départ et arrivée gardés
+        self.assertEqual(len(full), 30)
+        few = fg.private_trace(pts, 400, 7, cut=False)
+        self.assertLessEqual(len(few), 8)
+        self.assertEqual(few[-1], full[-1])                          # le dernier point reste, même échantillonné
 
     def test_mise_a_jour(self):
         import json, tempfile
         d = Path(tempfile.mkdtemp())
-        old = (fg.ROUTES_FILE, fg.EXPLORE_FILE, fg.fetch_trace, fg.time.sleep)
-        fg.ROUTES_FILE, fg.EXPLORE_FILE = d / "routes.json", d / "explore.json"
-        fg.ROUTES_FILE.write_text(json.dumps({"1": [[48.0, -1.0]]}))
+        old = (fg.TRACKS_FILE, fg.EXPLORE_FILE, fg.fetch_trace, fg.time.sleep)
+        fg.TRACKS_FILE, fg.EXPLORE_FILE = d / "tracks.json", d / "explore.json"
+        fg.EXPLORE_FILE.write_text("{}")
         calls = []
-        def ft(api, i, radius, n):
+        def ft(api, i, radius, n, cut=True):
+            self.assertFalse(cut)
             calls.append(i)
             return None if i == 3 else [[48.1, -1.6], [48.1001, -1.6001]]
         fg.fetch_trace, fg.time.sleep = ft, lambda s: None
         try:
             acts = [{"id": i, "t": t, "tk": tk, "tr": 0, "m": 5000, "n": ""} for i, t, tk in
                     [(1, "Ride", "road_biking"), (2, "Ride", "cycling"), (3, "running", "running"), (4, "strength_training", "strength_training"), (5, "walking", "walking")]]
-            fg.update_explore(None, acts, 400)
-            got = json.loads(fg.EXPLORE_FILE.read_text())
-            self.assertEqual(set(got), {"2", "3", "5"})   # 1 est déjà dans routes.json, 4 n'a pas de GPS
+            fg.update_tracks(None, acts, 400)
+            got = json.loads(fg.TRACKS_FILE.read_text())
+            self.assertEqual(set(got), {"1", "2", "3", "5"})   # 4 n'a pas de GPS
             self.assertIsNone(got["3"])
             self.assertEqual(got["2"], [481000, -16000, 1, -1])
-            self.assertEqual(calls, [5, 3, 2])             # les plus récentes d'abord
-            calls.clear(); fg.update_explore(None, acts, 400)
+            self.assertEqual(calls, [5, 3, 2, 1])            # les plus récentes d'abord
+            self.assertFalse(fg.EXPLORE_FILE.exists())       # complet : l'ancienne version coupée est retirée
+            calls.clear(); fg.update_tracks(None, acts, 400)
             self.assertEqual(calls, [])                      # rien n'est redemandé
             # Garmin limite (429) au milieu : ce qui est déjà récupéré est écrit, la suite au passage suivant
-            fg.EXPLORE_FILE.unlink()
-            def lim(api, i, radius, n):
+            fg.TRACKS_FILE.unlink()
+            def lim(api, i, radius, n, cut=True):
                 if i == 3:
                     raise fg.GarminConnectTooManyRequestsError("429")
                 return [[48.1, -1.6], [48.1001, -1.6001]]
             fg.fetch_trace = lim
-            fg.update_explore(None, acts, 400)
-            self.assertEqual(set(json.loads(fg.EXPLORE_FILE.read_text())), {"5"})
+            fg.update_tracks(None, acts, 400)
+            self.assertEqual(set(json.loads(fg.TRACKS_FILE.read_text())), {"5"})
         finally:
-            fg.ROUTES_FILE, fg.EXPLORE_FILE, fg.fetch_trace, fg.time.sleep = old
+            fg.TRACKS_FILE, fg.EXPLORE_FILE, fg.fetch_trace, fg.time.sleep = old
 
 
 if __name__ == "__main__":
