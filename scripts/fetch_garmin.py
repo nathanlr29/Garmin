@@ -46,7 +46,8 @@ ROUTES_PER_RUN = 10   # récupérées petit à petit pour ménager Garmin
 # (vélo de toute longueur, course, marche) qui ne sont pas déjà dans routes.json, même découpage de confidentialité
 EXPLORE_FILE = DATA / "explore.json"
 EXPLORE_POINTS = 250
-EXPLORE_PER_RUN = 15
+EXPLORE_PER_RUN = 600   # tout l'historique d'un coup (~1 s par tracé)…
+EXPLORE_BUDGET_S = 480  # …dans la limite de 8 min par passage (le job a 30 min, Pages compris) ; la suite au passage suivant
 FOOT_TYPES = {"running", "trail_running", "track_running", "walking", "hiking"}
 NOT_OUTDOOR = ("whoosh", "zwift", "home trainer", "hometrainer", "rouvy")
 PAGE = 200
@@ -246,16 +247,21 @@ def update_explore(api, acts, radius):
     routes = load(ROUTES_FILE, {})
     old = load(EXPLORE_FILE, {})
     want = [str(a["id"]) for a in reversed(acts) if is_outdoor(a) and a.get("m", 0) > 0 and str(a["id"]) not in routes]
-    out, fetched = {}, 0
+    out, fetched, t0 = {}, 0, time.monotonic()
     for i in want:
         if i in old:
             out[i] = old[i]
-        elif fetched < EXPLORE_PER_RUN:
-            t = fetch_trace(api, int(i), radius, EXPLORE_POINTS)  # None = pas de GPS, mémorisé ; False = erreur, réessayée
+        elif fetched < EXPLORE_PER_RUN and time.monotonic() - t0 < EXPLORE_BUDGET_S:
+            try:
+                t = fetch_trace(api, int(i), radius, EXPLORE_POINTS)  # None = pas de GPS, mémorisé ; False = erreur, réessayée
+            except GarminConnectTooManyRequestsError:
+                print("Routes parcourues : Garmin limite les requêtes (429), le reste au prochain passage.")
+                break  # ce qui est déjà récupéré est gardé
             if t is not False:
                 out[i] = pack(t) if t else None
             fetched += 1
             time.sleep(0.5)
+    out.update({i: old[i] for i in want if i in old and i not in out})  # après un 429 : les tracés déjà là restent
     if out != old:
         dump(EXPLORE_FILE, out)
     missing = sum(1 for i in want if i not in out)
@@ -590,12 +596,6 @@ def main():
             print("Parcours : Garmin limite les requêtes (429), on continuera au prochain passage.")
         except Exception as e:
             print(f"Parcours : erreur {type(e).__name__} : {e}")
-        try:
-            update_explore(api, acts, radius)
-        except GarminConnectTooManyRequestsError:
-            print("Routes parcourues : Garmin limite les requêtes (429), on continuera au prochain passage.")
-        except Exception as e:
-            print(f"Routes parcourues : erreur {type(e).__name__} : {e}")
         # Onglet Récup (sommeil, VFC, FC…) : une erreur ici ne bloque pas les sorties vélo
         try:
             import recovery
@@ -610,6 +610,13 @@ def main():
             montre.run(api)
         except Exception as e:
             print(f"Montre : erreur {type(e).__name__} : {e}")
+        # Routes parcourues (onglet Activités) : en dernier, le rattrapage de l'historique peut durer plusieurs minutes
+        try:
+            update_explore(api, acts, radius)
+        except GarminConnectTooManyRequestsError:
+            print("Routes parcourues : Garmin limite les requêtes (429), le reste au prochain passage.")
+        except Exception as e:
+            print(f"Routes parcourues : erreur {type(e).__name__} : {e}")
     except GarminConnectTooManyRequestsError:
         sys.exit("Garmin limite les requêtes (429). Le prochain passage réessaiera.")
     finally:

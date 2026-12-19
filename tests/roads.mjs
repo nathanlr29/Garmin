@@ -32,6 +32,6 @@ assert.equal(s.nRecent, 2); assert.ok(Math.abs(s.newRecent - km) < .5, "nouveau 
 const a = R._answer(s, "bike", new Date(2026, 9, 1), 30);
 assert.match(a, /km de routes différentes<\/b> à vélo depuis octobre 2026/);
 assert.match(a, /6[67] % de routes différentes/);
-assert.match(a, /encore 30 activités à récupérer, environ 2 h/);
+assert.match(a, /encore 30 activités à récupérer, à la prochaine mise à jour/);
 assert.match(R._answer({ uniq: 0 }, "run", new Date(), 12), /12 activités dehors à récupérer/);
 console.log("roads : ok");

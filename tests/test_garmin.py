@@ -867,6 +867,15 @@ class Explore(unittest.TestCase):
             self.assertEqual(calls, [5, 3, 2])             # les plus récentes d'abord
             calls.clear(); fg.update_explore(None, acts, 400)
             self.assertEqual(calls, [])                      # rien n'est redemandé
+            # Garmin limite (429) au milieu : ce qui est déjà récupéré est écrit, la suite au passage suivant
+            fg.EXPLORE_FILE.unlink()
+            def lim(api, i, radius, n):
+                if i == 3:
+                    raise fg.GarminConnectTooManyRequestsError("429")
+                return [[48.1, -1.6], [48.1001, -1.6001]]
+            fg.fetch_trace = lim
+            fg.update_explore(None, acts, 400)
+            self.assertEqual(set(json.loads(fg.EXPLORE_FILE.read_text())), {"5"})
         finally:
             fg.ROUTES_FILE, fg.EXPLORE_FILE, fg.fetch_trace, fg.time.sleep = old
 

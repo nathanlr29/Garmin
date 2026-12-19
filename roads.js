@@ -51,7 +51,7 @@ function answer(s, sp, first, missing) {
   const share = Math.round(s.uniq / s.tot * 100);
   return `<b>${nf(s.uniq)} km de routes différentes</b> ${what} depuis ${MOIS[first.getMonth()]} ${first.getFullYear()}, sur ${nf(s.tot)} km parcourus (${share} % de routes différentes, le reste tu le connais déjà).`
     + (s.nRecent ? ` Ces 30 derniers jours : <b>${nf(s.newRecent)} km de routes nouvelles</b> en ${s.nRecent} sortie${s.nRecent > 1 ? "s" : ""}, en bleu.` : " Rien de nouveau ces 30 derniers jours.")
-    + (missing ? ` La carte se complète : encore ${missing} activité${missing > 1 ? "s" : ""} à récupérer, environ ${Math.ceil(missing / 15)} h (15 par mise à jour horaire).` : "");
+    + (missing ? ` La carte se complète : encore ${missing} activité${missing > 1 ? "s" : ""} à récupérer${missing > 30 ? ", d'ici une ou deux mises à jour" : ", à la prochaine mise à jour"}.` : "");
 }
 
 function html(sp) {
