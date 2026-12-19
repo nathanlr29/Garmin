@@ -365,7 +365,7 @@ const MODES = [["loop", "Boucle face au vent"], ["ab", "D'un point à un autre"]
 function renderLoad() {
   const r = SO.route, s = settings(), m0 = LS.get("soMode", "loop"), mode = MODES.some(([v]) => v === m0) ? m0 : "loop";
   $("soLoad").innerHTML = r ? `
-    <div class="sohead"><div><div class="soname">${esc(r.name)}</div><div class="sosmall">${fmt(SO.P[SO.P.length - 1].d / 1000, 1)} km · ${fmt(gain(SO.P))} m D+${r.ev === "ign" ? " · altitude IGN" : ""}${r.src === "garmin" ? ` · ${cutNote()}` : ""}</div></div>
+    <div class="sohead"><div><div class="soname">${esc(r.name)}</div><div class="sosmall">${fmt(SO.P[SO.P.length - 1].d / 1000, 1)} km · ${fmt(gain(SO.P))} m D+${r.ev === "ign" ? " · altitude IGN" : ""}</div></div>
       <div class="soform">
         <label>Départ <input type="date" id="soDate" value="${s.date}" min="${ymd(new Date())}"></label>
         <label><select id="soHour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === s.hour ? "selected" : ""}>${h} h</option>`).join("")}</select></label>
@@ -409,8 +409,7 @@ function renderLoad() {
   if ($("soKg")) $("soKg").onchange = () => { const v = +$("soKg").value; LS.set("bwWeight", v >= 35 && v <= 150 ? v : null); compute(); };
 }
 // ------------------------------------------------------------------ Refaire une sortie Garmin
-// Traces publiées (data/routes.json, complété par data/traces.json) : début et fin tronqués pour la confidentialité.
-const cutNote = () => `début et fin tronqués de ${fmt(S.cfg.rayon_confidentialite_m ?? 400)} m (confidentialité)`;
+// Traces publiées (data/routes.json, tracés complets depuis le 19/12/2026, complété par data/traces.json)
 const NOT_OUT = /whoosh|zwift|home ?trainer|rouvy/i;
 const norm = t => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const monthOf = a => a.dt.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
@@ -431,7 +430,7 @@ async function renderPick() {
   // sorties de 20 km et plus des 2 dernières années dont le parcours n'est pas encore publié (récupéré 10 par heure)
   const cut = Date.now() - 730 * 864e5, todo = (S.all || []).filter(a => a.t === "Ride" && !isIndoor(a) && a.km >= 20 && a.dt.getTime() >= cut && !NOT_OUT.test(a.n || "") && !(a.id in R)).length;
   box.innerHTML = `<h3>Refaire une sortie Garmin</h3>
-    <p class="sosmall">Sorties vélo dehors uniquement (ni home trainer ni MyWhoosh). Le ${cutNote()}.</p>
+    <p class="sosmall">Sorties vélo dehors uniquement (ni home trainer ni MyWhoosh).</p>
     <div class="soform pform"><input type="search" id="pQ" placeholder="Rechercher : nom, mois…" value="${esc(SO.pickQ || "")}" aria-label="Rechercher une sortie">
       <select id="pMonth" aria-label="Mois"><option value="">Tous les mois</option>${months.map(m => `<option ${m === SO.pickMonth ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       <label class="pshort"><input type="checkbox" id="pShort" ${short ? "checked" : ""}> Masquer les trajets de moins de 30 min</label></div>
