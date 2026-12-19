@@ -1,0 +1,4 @@
+/* Carte « Routes parcourues » (onglet Activités, roads.js) */
+#roadsMap{height:460px;border-radius:var(--r-md);overflow:hidden;z-index:0;margin-top:4px}
+@media (max-width:620px){#roadsMap{height:360px}}
+.roads .note{margin:8px 0 0}

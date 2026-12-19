@@ -42,6 +42,12 @@ ROUTE_POINTS = 400
 ROUTE_MIN_M = 20000
 ROUTE_DAYS = 730
 ROUTES_PER_RUN = 10   # récupérées petit à petit pour ménager Garmin
+# Carte « Routes parcourues » (onglet Activités, demande de Nathan du 19/12/2026) : toutes les activités dehors avec GPS
+# (vélo de toute longueur, course, marche) qui ne sont pas déjà dans routes.json, même découpage de confidentialité
+EXPLORE_FILE = DATA / "explore.json"
+EXPLORE_POINTS = 250
+EXPLORE_PER_RUN = 15
+FOOT_TYPES = {"running", "trail_running", "track_running", "walking", "hiking"}
 NOT_OUTDOOR = ("whoosh", "zwift", "home trainer", "hometrainer", "rouvy")
 PAGE = 200
 
@@ -216,6 +222,44 @@ def update_routes(api, acts, radius):
         dump(ROUTES_FILE, {str(k): v for k, v in out.items()})
     missing = sum(1 for i in want if i not in out)
     print(f"Parcours : {sum(1 for v in out.values() if v)} disponibles, {fetched} récupérés, {missing} restants.")
+
+
+def is_outdoor(a):
+    """Activité dehors qui peut avoir un tracé GPS : vélo hors home trainer, course, marche."""
+    if a.get("t") == "Ride":
+        return not a.get("tr") and not any(w in (a.get("n") or "").lower() for w in NOT_OUTDOOR)
+    return a.get("tk") in FOOT_TYPES
+
+
+def pack(pts):
+    """[[lat, lon], …] au 1e-4 → [lat0, lon0, dlat, dlon, …] en entiers (fichier 3 fois plus léger)."""
+    out, pa, po = [], 0, 0
+    for la, lo in pts:
+        a, o = round(la * 1e4), round(lo * 1e4)
+        out += [a - pa, o - po]
+        pa, po = a, o
+    return out
+
+
+def update_explore(api, acts, radius):
+    """data/explore.json : tracés des activités dehors absentes de routes.json, les plus récentes d'abord."""
+    routes = load(ROUTES_FILE, {})
+    old = load(EXPLORE_FILE, {})
+    want = [str(a["id"]) for a in reversed(acts) if is_outdoor(a) and a.get("m", 0) > 0 and str(a["id"]) not in routes]
+    out, fetched = {}, 0
+    for i in want:
+        if i in old:
+            out[i] = old[i]
+        elif fetched < EXPLORE_PER_RUN:
+            t = fetch_trace(api, int(i), radius, EXPLORE_POINTS)  # None = pas de GPS, mémorisé ; False = erreur, réessayée
+            if t is not False:
+                out[i] = pack(t) if t else None
+            fetched += 1
+            time.sleep(0.5)
+    if out != old:
+        dump(EXPLORE_FILE, out)
+    missing = sum(1 for i in want if i not in out)
+    print(f"Routes parcourues : {sum(1 for v in out.values() if v)} tracés, {fetched} récupérés, {missing} restants.")
 
 
 # ---------------------------------------------------------------- Activités
@@ -546,6 +590,12 @@ def main():
             print("Parcours : Garmin limite les requêtes (429), on continuera au prochain passage.")
         except Exception as e:
             print(f"Parcours : erreur {type(e).__name__} : {e}")
+        try:
+            update_explore(api, acts, radius)
+        except GarminConnectTooManyRequestsError:
+            print("Routes parcourues : Garmin limite les requêtes (429), on continuera au prochain passage.")
+        except Exception as e:
+            print(f"Routes parcourues : erreur {type(e).__name__} : {e}")
         # Onglet Récup (sommeil, VFC, FC…) : une erreur ici ne bloque pas les sorties vélo
         try:
             import recovery

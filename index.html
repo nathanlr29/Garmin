@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="perf.css">
 <link rel="stylesheet" href="splash.css">
 <link rel="stylesheet" href="recap.css">
+<link rel="stylesheet" href="roads.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,500&family=Barlow+Condensed:ital,wght@0,600;0,700;1,700;1,800&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
@@ -151,6 +152,7 @@ function render(){
     <section class="card span12 progc" id="progCourse"><h2>Progression course <small>chronos, efficacité, allure seuil, reprise</small></h2><div id="progCourseBody"></div></section>`:""}
     <section class="card span8"><h2>Kilomètres cumulés</h2><div id="cum"></div></section>
     <section class="card span4"><h2>Records ${Y}</h2><div class="records" id="records"></div></section>
+    ${window.Roads?Roads.html(S.sport):""}
     <h3 class="grouph">Pour le plaisir des chiffres <small>touche un titre pour déplier</small></h3>
     <section class="card span6" data-fold="aMonths"><h2>Par mois <span class="legend"><span><i style="background:var(--accent)"></i>${Y}</span><span><i style="background:var(--ghost)"></i>${Y-1}</span></span></h2><p class="fold-keep afk" id="monthsAns"></p><div id="months"></div></section>
     <section class="card span6" data-fold="aHabits"><h2>Habitudes</h2><p class="fold-keep afk" id="habitsAns"></p><div id="habits"></div></section>
@@ -171,6 +173,7 @@ function render(){
   renderRides();
   renderYears();
   renderFoldAnswers(acts,Y);
+  window.Roads?.mount(S.all,S.sport);   // carte des routes parcourues : chargée quand elle approche de l'écran
   if(runMode()) window.Course?.render(document.getElementById("progCourseBody"));   // le graissage de chaîne est dans l'onglet Sortie
   document.getElementById("shuffle").onclick=()=>{S.factSeed++;renderFacts(acts,Y,isCur,todayIdx)};
 }
@@ -618,5 +621,6 @@ addEventListener("DOMContentLoaded",()=>load());   // après les scripts du bas 
 <script src="fitcourse.js"></script>
 <script src="arrets.js"></script>
 <script src="sortie.js"></script>
+<script src="roads.js"></script>
 </body>
 </html>

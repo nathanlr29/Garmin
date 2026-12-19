@@ -834,5 +834,42 @@ class Montre(unittest.TestCase):
                 mt.STATE = old
 
 
+class Explore(unittest.TestCase):
+    """Carte « Routes parcourues » : activités dehors hors routes.json, tracés tronqués et compressés."""
+    def test_dehors_et_compression(self):
+        self.assertTrue(fg.is_outdoor({"t": "Ride", "tr": 0, "n": "Sortie du soir"}))
+        self.assertFalse(fg.is_outdoor({"t": "Ride", "tr": 0, "n": "MyWhoosh - Seuil"}))
+        self.assertFalse(fg.is_outdoor({"t": "VirtualRide", "tr": 1, "tk": "virtual_ride"}))
+        self.assertTrue(fg.is_outdoor({"t": "running", "tk": "running"}))
+        self.assertTrue(fg.is_outdoor({"t": "walking", "tk": "walking"}))
+        self.assertFalse(fg.is_outdoor({"t": "strength_training", "tk": "strength_training"}))
+        self.assertEqual(fg.pack([[48.1, -1.6], [48.1003, -1.5998]]), [481000, -16000, 3, 2])
+
+    def test_mise_a_jour(self):
+        import json, tempfile
+        d = Path(tempfile.mkdtemp())
+        old = (fg.ROUTES_FILE, fg.EXPLORE_FILE, fg.fetch_trace, fg.time.sleep)
+        fg.ROUTES_FILE, fg.EXPLORE_FILE = d / "routes.json", d / "explore.json"
+        fg.ROUTES_FILE.write_text(json.dumps({"1": [[48.0, -1.0]]}))
+        calls = []
+        def ft(api, i, radius, n):
+            calls.append(i)
+            return None if i == 3 else [[48.1, -1.6], [48.1001, -1.6001]]
+        fg.fetch_trace, fg.time.sleep = ft, lambda s: None
+        try:
+            acts = [{"id": i, "t": t, "tk": tk, "tr": 0, "m": 5000, "n": ""} for i, t, tk in
+                    [(1, "Ride", "road_biking"), (2, "Ride", "cycling"), (3, "running", "running"), (4, "strength_training", "strength_training"), (5, "walking", "walking")]]
+            fg.update_explore(None, acts, 400)
+            got = json.loads(fg.EXPLORE_FILE.read_text())
+            self.assertEqual(set(got), {"2", "3", "5"})   # 1 est déjà dans routes.json, 4 n'a pas de GPS
+            self.assertIsNone(got["3"])
+            self.assertEqual(got["2"], [481000, -16000, 1, -1])
+            self.assertEqual(calls, [5, 3, 2])             # les plus récentes d'abord
+            calls.clear(); fg.update_explore(None, acts, 400)
+            self.assertEqual(calls, [])                      # rien n'est redemandé
+        finally:
+            fg.ROUTES_FILE, fg.EXPLORE_FILE, fg.fetch_trace, fg.time.sleep = old
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
