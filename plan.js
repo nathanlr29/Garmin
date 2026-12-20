@@ -927,7 +927,7 @@ const TEST_F = .95;  // test de 20 min : FTP = 95 % de la puissance moyenne des 
 // Le facteur standard (Zwift, MyWhoosh) est 75 % ; chez toi il est plus bas : il est recalé sur tes propres tests rampe, comparés à la FTP
 // mesurée (meilleur 20 min × 95 % ou meilleur 1 h) dans les 4 semaines autour de chacun. Au 20/12/2026 : 3 tests, 61 à 65 % (médiane 61 %).
 // Ces 20 min n'étaient pas des tests à fond : le facteur est plutôt un plancher.
-const RAMP = { w0: .45, dw: 20, top: 1.8, std: .75, lo: .58, hi: .78, win: 28, re: /ramp\s*test|test\s*(de\s*)?rampe/i };   // pas « Sweet Spot Ramps »
+const RAMP = { w0: 100, dw: 20, top: 1.8, std: .75, lo: .58, hi: .78, win: 28, re: /ramp\s*test|test\s*(de\s*)?rampe/i };   // pas « Sweet Spot Ramps »
 function rampFactor(acts = rides(), exclude = new Set()) {
   const R = acts.filter(a => a.pc && a.pc["60"] && RAMP.re.test(a.n || "") && !exclude.has(a.id)), win = RAMP.win * 864e5, r = [];
   R.forEach(t => { let f = 0; acts.forEach(a => { if (a === t || !a.pc || Math.abs(a.dt - t.dt) > win) return; f = Math.max(f, (a.pc["1200"] || 0) * TEST_F, a.pc["3600"] || 0); });
@@ -1001,13 +1001,13 @@ function build(type, durMin, ph) {
     ramp(600, .5, .75, "Échauffement progressif"); st(180, .9, "Montée"); st(120, .55, "Souple"); st(60, 1.1, "Ouverture"); st(240, .55, "Souple");
     free(1200, "TEST 20 MIN : le plus fort possible, régulier"); cool(600); title = "Test FTP 20 min";
     goal = `Le seul test qui mesure ce que tu tiens vraiment. À faire reposé (la veille facile), ventilateur à fond, en mode libre ou résistance (pas d'ERG) : le fichier laisse les 20 min libres. Pars à ta FTP actuelle les 5 premières minutes, monte un peu si ça tient, et vide-toi sur les 3 dernières. Ta FTP = ${Math.round(TEST_F * 100)} % de ta puissance moyenne sur les 20 min ; le Plan la lit tout seul après la séance.`;
-  } else if (type === "testr") {  // paliers en watts exacts : 100 W puis +20 W par minute à une FTP de 230 W
+  } else if (type === "testr") {  // protocole du test rampe Zwift (le même que tes 3 tests de calage) : 100 W, puis +20 W par minute, quelle que soit la FTP
     let F = FTP0; try { F = profile().ftp || FTP0; } catch (e) {}
-    const w0 = Math.max(80, Math.round(F * RAMP.w0 / 10) * 10), n = Math.ceil((F * RAMP.top - w0) / RAMP.dw) + 1, rf = rampFactor();
+    const w0 = RAMP.w0, n = Math.ceil((F * RAMP.top - w0) / RAMP.dw) + 1, rf = rampFactor();
     ramp(300, .4, w0 / F, "Échauffement");
     for (let i = 0; i < n; i++) st(60, (w0 + i * RAMP.dw) / F, "Rampe");
     cool(300); title = "Test rampe";
-    goal = `Paliers d'1 min : ${w0} W, puis +${RAMP.dw} W chaque minute, jusqu'à ne plus tenir la puissance (en ERG, arrête quand la cadence s'effondre sous 70). Pas besoin d'être reposé autant que pour le test de 20 min, mais pas le lendemain d'une grosse séance. Le test mesure ta meilleure minute, pas ce que tu tiens 1 h : Zwift et MyWhoosh en prennent 75 %, ce qui te surestime (tes tests rampe de 2026 donnaient 30 à 50 W de plus que tes 20 min). Le Plan prend ${Math.round(rf.f * 100)} %${rf.n ? `, calé sur tes ${rf.n} test${rf.n > 1 ? "s" : ""} rampe` : " (standard, faute de test rampe passé)"} : chiffre à confirmer par un test de 20 min.`;
+    goal = `Protocole du test rampe Zwift, celui de tes tests de 2026 : paliers d'1 min, ${w0} W, puis +${RAMP.dw} W chaque minute, jusqu'à ne plus tenir la puissance (en ERG, arrête quand la cadence s'effondre sous 70). Pas besoin d'être reposé autant que pour le test de 20 min, mais pas le lendemain d'une grosse séance. Le test mesure ta meilleure minute, pas ce que tu tiens 1 h : Zwift et MyWhoosh en prennent 75 %, ce qui te surestime (tes tests rampe de 2026 donnaient 30 à 50 W de plus que tes 20 min). Le Plan prend ${Math.round(rf.f * 100)} %${rf.n ? `, calé sur tes ${rf.n} test${rf.n > 1 ? "s" : ""} rampe` : " (standard, faute de test rampe passé)"} : chiffre à confirmer par un test de 20 min. Fais-le avec ce fichier (ou la rampe de Zwift), pas avec la rampe intégrée de MyWhoosh : elle monte de 6 % de la FTP par minute (14 W pour toi), plus lentement, ce qui donne une meilleure minute plus basse et fausse le facteur.`;
   } else if (type === "testc") {
     ramp(900, .5, .75, "Échauffement progressif"); st(60, 1.05, "Ouverture"); st(240, .55, "Récup");
     free(10, "SPRINT : 6 à 8 s à fond"); st(230, .5, "Récup"); free(10, "SPRINT : 6 à 8 s à fond"); st(300, .5, "Récup");
