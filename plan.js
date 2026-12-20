@@ -55,17 +55,16 @@ const isLong = t => t === "long" || t === "longplus";
 // l'autre séance clé travaille la FTP (sweet spot et seuil long en alternance d'une semaine à l'autre, GRP_POOL)
 const POOLS = [["vo2r", "thr"], ["vo2r", "ss"], ["thr", "vo2r"], ["ss", "thr"]];
 const GRP_POOL = wi => wi % 2 ? ["thr", "ss"] : ["ss", "thr"];
-// sweet spot et seuil par paliers (demande du 21/10/2026) : [blocs, durée d'un bloc (s), % de la FTP, récup (s)]
-// Programme FTP (demande du 21/10/2026), inspiré des plans de MyWhoosh (Sweetspot #1 = 3 × 8' à 86 %, « 4min FTP » = 6 × 4' à 96 %) et de Zwift
-// (FTP Builder : on démarre facile, on allonge avant d'intensifier), et de la progression seuil 3 × 8 → 3 × 10 → 5 × 10 : on ne change qu'une
-// chose à la fois (durée, puis intensité). Sweet spot / seuil : [blocs, durée d'un bloc (s), % de la FTP, récup (s)] ;
-// VO2max 30/15 : [séries, répétitions par série, % de la FTP, récup entre séries (s)]. Environ 12 semaines avec une séance de chaque tous les 7 à 10 jours.
-// Blocs de 10 min au plus (demande de Nathan du 25/11/2026) : on progresse par le nombre de blocs, puis l'intensité. Ce qui compte est le temps
-// cumulé à une intensité tenable du début à la fin (Seiler 2013 : 4 × 8 min a fait mieux que 4 × 16 et 4 × 4) ; les anciens 2 × 15 et 2 × 20
-// sont remplacés par 4 et 5 × 10 (40 et 50 min cumulées au lieu de 30 et 40).
+// Programme FTP par paliers (demande du 21/10/2026) : on ne change qu'une chose à la fois. Sweet spot / seuil : [blocs, durée d'un bloc (s),
+// % de la FTP, récup (s)] ; VO2max 30/15 : [séries, répétitions par série, % de la FTP, récup entre séries (s)].
+// Refonte du 20/12/2026 (demande de Nathan : « j'ai du mal à tenir les 10 min au seuil, j'abandonne et je fais moins que prévu ») : on
+// reprend les formats de Zwift. Seuil = format COURT (FTP Builder de Zwift, semaines 5-6 : blocs de 5 min à 100 % séparés de 2 à 3 min) :
+// blocs de 4 à 6 min, 2 min de récup, on ajoute des blocs puis on monte l'intensité (24 → 42 min cumulées). Sweet spot = format LONG
+// (« 2 × 20 », « SST long » de Zwift / Build Me Up) : blocs de 12 à 25 min à 85-92 %, plus bas que le seuil donc tenables longtemps
+// (36 → 50 min cumulées). Paliers complets en 75 min ; même nombre de paliers qu'avant, le suivi (palLog) garde ses numéros.
 const STEPS = {
-  ss: [[3, 480, .86, 240], [3, 600, .88, 240], [4, 600, .88, 180], [5, 600, .88, 180], [6, 600, .88, 180], [6, 600, .9, 180]],
-  thr: [[5, 240, .95, 120], [3, 480, .95, 240], [3, 600, .96, 240], [4, 600, .96, 240], [4, 600, .98, 240], [5, 600, .98, 240], [5, 600, 1, 240]],
+  ss: [[3, 720, .85, 240], [3, 840, .86, 240], [3, 900, .87, 240], [2, 1500, .88, 300], [2, 1500, .9, 300], [2, 1500, .92, 300]],
+  thr: [[6, 240, .96, 120], [8, 240, .96, 120], [7, 300, .96, 120], [8, 300, .97, 120], [6, 360, .98, 120], [7, 360, .98, 120], [8, 300, 1, 120]],
   vo2r: [[2, 10, 1.15, 180], [2, 13, 1.15, 180], [3, 13, 1.15, 180], [3, 13, 1.18, 180], [3, 13, 1.2, 180]],
 };
 const STEP_NAME = { ss: "Sweet spot", thr: "Seuil", vo2r: "VO2max 30/15" };
@@ -953,13 +952,15 @@ function build(type, durMin, ph) {
     for (let k = 0; k < sets; k++) { for (let i = 0; i < 10; i++) { st(30, 1.3, `Série ${k + 1} · ${i + 1}/10`); st(30, .5, "Récup"); } if (k < sets - 1) st(300, .55, "Entre deux séries"); }
     fill(480); cool(480); title = `VO2max ${sets} × 10 × 30/30`; goal = `Des efforts courts à 130 % qui font monter la VO2 sans s'épuiser : ${sets} série${sets > 1 ? "s" : ""} de 10 × (30 s dur / 30 s facile).`;
   } else if (type === "thr" || type === "ss") {  // paliers (demande du 21/10/2026), voir STEPS et palFor
-    const S_ = STEPS[type], k = palK(type, ph), [n, L, pct, R] = S_[k], th = type === "thr";
+    const S_ = STEPS[type], k = palK(type, ph), [n, L0, pct, R] = S_[k], th = type === "thr";
     ramp(th ? 480 : 600, .5, .75, "Échauffement progressif"); st(120, th ? .85 : .8, "Montée"); st(120, .6, "Souple");
-    const M = T - used() - (th ? 300 : 360), reps = clamp(Math.floor((M + R) / (L + R) * light), 2, n);
+    const M = T - used() - (th ? 300 : 360), reps = clamp(Math.floor((M + R) / (L0 + R) * light), 2, n);
+    // séance trop courte même pour 2 blocs (sweet spot long) : blocs raccourcis à la minute, 8 min au moins
+    const L = reps * L0 + (reps - 1) * R > M ? Math.max(480, Math.min(L0, Math.floor((M - (reps - 1) * R) / reps / 60) * 60)) : L0;
     for (let i = 0; i < reps; i++) { st(L, pct, `${th ? "Bloc seuil" : "Sweet spot"} ${i + 1}/${reps}`); if (i < reps - 1) st(R, .55, "Récupération"); }
     if (th) { fill(480); cool(clamp(T - used(), 300, 480)); } else { fill(360); cool(clamp(T - used(), 300, 360)); }
     title = `${th ? "Seuil" : "Sweet spot"} #${k + 1} · ${reps} × ${L / 60}'`; palier = k;
-    goal = `Palier ${k + 1}/${S_.length} : ${reps} blocs de ${L / 60} min à ${Math.round(pct * 100)} % de ta FTP, ${R / 60} min souples entre deux, cadence ${th ? "85-95" : "88-95"}, assis. ${pct > .9 ? "Effort 7/10, régulier du début à la fin." : "Effort 6/10 : tu dois finir le dernier bloc en te disant que tu en aurais tenu un de plus. Seiler (2013) : 30 à 40 min cumulées à une intensité tenable du début à la fin font progresser."} Séance faite : dis si elle est réussie (tous les blocs finis sans baisse de puissance ni effort maximal), « Palier » dans « Changer » pour en prendre un autre. Réussie, la suivante passe au palier d'après ; sinon tu refais celui-ci. Si ta FC monte sans plateau jusqu'à près de ta FC max, baisse de 3 % et finis le bloc.${reps < n ? ` La séance est trop courte pour ${n} blocs : allonge-la pour faire le palier complet.` : ""}${L >= 1200 ? vo2note : ""}`;
+    goal = `Palier ${k + 1}/${S_.length} : ${reps} blocs de ${L / 60} min à ${Math.round(pct * 100)} % de ta FTP, ${R / 60} min souples entre deux, cadence ${th ? "85-95" : "88-95"}, assis. ${th ? "Format court façon Zwift (FTP Builder) : des blocs que tu finis tous, 2 min pour souffler, et plus de temps au seuil au total que des blocs de 10 min lâchés en route. Effort 7/10, régulier, le dernier bloc doit être aussi propre que le premier." : "Format long façon Zwift (2 × 20, SST long) : plus bas que le seuil, donc tenable longtemps. Effort 6/10, respiration appuyée mais tu pourrais dire une phrase ; tu dois finir le dernier bloc en te disant que tu en aurais tenu 5 min de plus."}${L < L0 ? ` Blocs raccourcis à ${L / 60} min pour tenir dans la séance.` : ""} Séance faite : dis si elle est réussie (tous les blocs finis sans baisse de puissance ni effort maximal), « Palier » dans « Changer » pour en prendre un autre. Réussie, la suivante passe au palier d'après ; sinon tu refais celui-ci. Si ta FC monte sans plateau jusqu'à près de ta FC max, baisse de 3 % et finis le bloc.${reps < n || L < L0 ? ` La séance est trop courte pour ${n} blocs de ${L0 / 60} min : allonge-la pour faire le palier complet.` : ""}${L >= 1200 ? vo2note : ""}`;
   } else if (type === "tempo") {  // lendemain de la séance clé (proposition du 20/10/2026) : zone 2, puis 3 × 8 min de tempo en fin de séance
     ramp(420, .5, .65, "Échauffement"); const M = T - used() - 300 - 3 * 480 - 2 * 180;   // blocs de 10 min au plus (25/11/2026) : 3 × 8 au lieu de 2 × 12
     if (M >= 120) st(M, .67, "Zone 2");

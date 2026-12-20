@@ -168,22 +168,24 @@ console.log(`ok plan (garde-fou n°1) : ${Object.keys(ref.cases).length} cas ide
   // programme FTP par paliers (demande du 21/10/2026) : palier = celui qui suit le dernier « réussi » d'avant la date (palLog, v: 2), ou choisi (ph.k)
   { const q = load(), D = d => new Date(2026, 9, d), sig = w => w.title.replace(/ ·.*/, "") + " " + w.steps.filter(st => /^(Sweet spot|Bloc seuil) \d/.test(st.label)).map(st => `${st.d / 60}@${st.lo}`).join(" ");
     const B = (t, d, x = {}) => q.Plan._build(t, 75, { wk: 1, deload: false, date: D(d), ...x }), v2 = a => JSON.stringify(a.map(x => ({ ...x, v: 2 })));
-    assert.equal(sig(B("ss", 21)), "Sweet spot #1 8@0.86 8@0.86 8@0.86", "sweet spot #1 : 3 × 8 à 86 % (MyWhoosh Sweetspot #1)"); assert.equal(B("ss", 21).k, 0);
+    assert.equal(sig(B("ss", 21)), "Sweet spot #1 12@0.85 12@0.85 12@0.85", "sweet spot #1 : 3 × 12 à 85 % (format long)"); assert.equal(B("ss", 21).k, 0);
     assert.ok(B("ss", 21).steps.filter(st => st.label === "Récupération").every(st => st.d === 240), "4 min de récup");
-    assert.equal(sig(B("thr", 21)), "Seuil #1 4@0.95 4@0.95 4@0.95 4@0.95 4@0.95", "seuil #1 : 5 × 4 à 95 %");
+    assert.equal(sig(B("thr", 21)), "Seuil #1 4@0.96 4@0.96 4@0.96 4@0.96 4@0.96 4@0.96", "seuil #1 : 6 × 4 à 96 % (format court)");
     const vo = B("vo2r", 21); assert.match(vo.title, /^VO2max #1 · 2 × 10 × 30\/15/); assert.equal(vo.steps.filter(st => /^Série/.test(st.label)).length, 20);
     assert.ok(vo.steps.filter(st => /^Série/.test(st.label)).every(st => st.lo === 1.15 && st.d === 30), "VO2max #1 : 2 × 10 × 30 s à 115 %");
     q.store.set("palLog", v2([{ d: "2026-10-21", t: "ss", k: 0, ok: true }, { d: "2026-10-22", t: "thr", k: 0, ok: false }, { d: "2026-10-20", t: "vo2r", k: 3, ok: true }]));
-    assert.equal(sig(B("ss", 21)), "Sweet spot #1 8@0.86 8@0.86 8@0.86", "la séance du jour garde son palier");
-    assert.equal(sig(B("ss", 28)), "Sweet spot #2 10@0.88 10@0.88 10@0.88", "réussi : palier suivant");
-    assert.equal(sig(B("thr", 29)), "Seuil #1 4@0.95 4@0.95 4@0.95 4@0.95 4@0.95", "à refaire : même palier");
+    assert.equal(sig(B("ss", 21)), "Sweet spot #1 12@0.85 12@0.85 12@0.85", "la séance du jour garde son palier");
+    assert.equal(sig(B("ss", 28)), "Sweet spot #2 14@0.86 14@0.86 14@0.86", "réussi : palier suivant");
+    assert.equal(sig(B("thr", 29)), "Seuil #1 4@0.96 4@0.96 4@0.96 4@0.96 4@0.96 4@0.96", "à refaire : même palier");
     assert.match(B("vo2r", 28).title, /^VO2max #5 · 3 × 13 × 30\/15/, "VO2max réussie : palier suivant");
-    assert.equal(sig(B("ss", 28, { k: 4 })), "Sweet spot #5 10@0.88 10@0.88 10@0.88 10@0.88", "palier choisi dans le sous-menu (6 × 10 : 4 blocs tiennent en 75 min)");
-    assert.equal(sig(B("thr", 28, { k: 9 })), "Seuil #1 4@0.95 4@0.95 4@0.95 4@0.95 4@0.95", "palier choisi hors plage ignoré");
-    q.store.set("palLog", v2([{ d: "2026-10-01", t: "thr", k: 6, ok: true }])); assert.equal(sig(B("thr", 28)), "Seuil #7 10@1 10@1 10@1 10@1", "après le dernier palier on y reste (5 × 10 à 100 % : 4 blocs en 75 min)");
+    assert.equal(sig(B("ss", 28, { k: 4 })), "Sweet spot #5 25@0.9 25@0.9", "palier choisi dans le sous-menu (2 × 25 tient en 75 min)");
+    assert.equal(sig(B("thr", 28, { k: 9 })), "Seuil #1 4@0.96 4@0.96 4@0.96 4@0.96 4@0.96 4@0.96", "palier choisi hors plage ignoré");
+    q.store.set("palLog", v2([{ d: "2026-10-01", t: "thr", k: 6, ok: true }])); assert.equal(sig(B("thr", 28)), "Seuil #7 5@1 5@1 5@1 5@1 5@1 5@1 5@1 5@1", "après le dernier palier on y reste (8 × 5 à 100 % en 75 min)");
     q.store.set("palLog", JSON.stringify([{ d: "2026-10-01", t: "thr", k: 3, ok: true }])); assert.match(B("thr", 28).title, /^Seuil #1/, "entrée sans version (anciens paliers) ignorée");
-    const c45 = q.Plan._build("ss", 45, { wk: 1, deload: false, k: 3 }); assert.equal(sig(c45), "Sweet spot #4 10@0.88 10@0.88", "séance courte : moins de blocs, jamais moins de 2"); assert.match(c45.goal, /trop courte/);
-    q.store.set("palLog", "\"x\""); assert.equal(sig(B("ss", 28)), "Sweet spot #1 8@0.86 8@0.86 8@0.86", "suivi illisible ignoré"); }
+    const c45 = q.Plan._build("ss", 45, { wk: 1, deload: false, k: 2 }); assert.equal(sig(c45), "Sweet spot #3 10@0.87 10@0.87", "séance courte : 2 blocs, raccourcis"); assert.match(c45.goal, /trop courte/);
+    const l45 = q.Plan._build("ss", 45, { wk: 1, deload: false, k: 3 }); assert.equal(sig(l45), "Sweet spot #4 10@0.88 10@0.88", "sweet spot long en 45 min : blocs raccourcis"); assert.ok(l45.steps.reduce((a, st) => a + st.d, 0) <= 2700, "séance de 45 min tenue");
+    for (const t of ["ss", "thr"]) for (let k = 0; k < (t === "ss" ? 6 : 7); k++) { const w = q.Plan._build(t, 75, { wk: 1, deload: false, k }), n = w.steps.filter(st => /^(Sweet spot|Bloc seuil) \d/.test(st.label)).length; assert.ok(!/trop courte/.test(w.goal), `${t} #${k + 1} complet en 75 min (${n} blocs)`); }
+    q.store.set("palLog", "\"x\""); assert.equal(sig(B("ss", 28)), "Sweet spot #1 12@0.85 12@0.85 12@0.85", "suivi illisible ignoré"); }
   const tp = P._build("tempo", 75, { wk: 2, deload: false });
   assert.equal(tp.steps.filter(st => /^Tempo/.test(st.label)).length, 3); assert.ok(tp.steps.filter(st => /^Tempo/.test(st.label)).every(st => st.d === 480), "tempo : 3 × 8 min"); assert.equal(tp.steps.reduce((a, st) => a + st.d, 0), 4500, "tempo : durée exacte");
   // plus de séance de moins de 45 min : une ancienne config à 30 min passe à 45
