@@ -37,6 +37,7 @@ const TYPES = {
   longplus: { l: "Longue + seuil", c: "#1f63d6", hard: 1, old: 1 },
   rec: { l: "Récupération", c: "#8e8e93" },
   test: { l: "Test FTP 20 min", c: "#a855f7", hard: 1 },
+  testr: { l: "Test rampe", c: "#a855f7", hard: 1 },      // à la main seulement (demande du 20/12/2026) : le Plan propose toujours le test de 20 min
   testc: { l: "Test court", c: "#a855f7", hard: 1, old: 1 },
   // course à pied (sport "run") : teintes propres, hors des zones vélo ; durs = rthr, rvo2, rhill ; aucune n'est une séance clé vélo.
   // Contenu des séances clés (lignes droites, tempo, seuil, VO2max, côtes) : seances.js
@@ -358,7 +359,7 @@ function fillEasy(items, ph, tired, nKeys, from = 0) {
   items.forEach(it => { const b = it.bike; if (!b || b.t || it.day < from) return; const d = it.day;
     const afterHard = hardAt(d - 1), legs = it.muscu === "legs", legsBefore = items[d - 1] && items[d - 1].muscu === "legs";
     // lendemain d'une séance clé : endurance + tempo (3 × 8 min) ; récupération seulement les jours de jambes ou après le groupe / un test
-    const afterGrp = afterHard && ["grp", "test"].includes(items[d - 1].bike.t);
+    const afterGrp = afterHard && ["grp", "test", "testr"].includes(items[d - 1].bike.t);
     if ((afterGrp || legs) && b.dur <= 75) { b.t = "rec"; b.dur = Math.min(b.dur, 60); }
     else if (!ph.deload && !ph.final && !tired && nKeys < 3 && b.dur >= 60 && afterHard && !legs && !legsBefore && !hardAt(d + 1)) b.t = "tempo";
     else b.t = "end"; });
@@ -922,6 +923,19 @@ function effBase(mon, c, ctx) {
 }
 // ------------------------------------------------------------------ Contenu des séances vélo
 const TEST_F = .95;  // test de 20 min : FTP = 95 % de la puissance moyenne des 20 min
+// Test rampe (demande de Nathan du 20/12/2026) : paliers d'1 min, +20 W par palier, jusqu'à ne plus tenir. FTP = facteur × meilleure minute.
+// Le facteur standard (Zwift, MyWhoosh) est 75 % ; chez toi il est plus bas : il est recalé sur tes propres tests rampe, comparés à la FTP
+// mesurée (meilleur 20 min × 95 % ou meilleur 1 h) dans les 4 semaines autour de chacun. Au 20/12/2026 : 3 tests, 61 à 65 % (médiane 61 %).
+// Ces 20 min n'étaient pas des tests à fond : le facteur est plutôt un plancher.
+const RAMP = { w0: .45, dw: 20, top: 1.8, std: .75, lo: .58, hi: .78, win: 28, re: /ramp\s*test|test\s*(de\s*)?rampe/i };   // pas « Sweet Spot Ramps »
+function rampFactor(acts = rides(), exclude = new Set()) {
+  const R = acts.filter(a => a.pc && a.pc["60"] && RAMP.re.test(a.n || "") && !exclude.has(a.id)), win = RAMP.win * 864e5, r = [];
+  R.forEach(t => { let f = 0; acts.forEach(a => { if (a === t || !a.pc || Math.abs(a.dt - t.dt) > win) return; f = Math.max(f, (a.pc["1200"] || 0) * TEST_F, a.pc["3600"] || 0); });
+    if (f && t.pc["60"] > f) r.push(f / t.pc["60"]); });   // une « rampe » dont la meilleure minute est sous la FTP mesurée est un test abandonné
+  if (!r.length) return { f: RAMP.std, n: 0 };
+  r.sort((a, b) => a - b); const m = r.length % 2 ? r[(r.length - 1) / 2] : (r[r.length / 2 - 1] + r[r.length / 2]) / 2;
+  return { f: clamp(m, RAMP.lo, RAMP.hi), n: r.length };
+}
 const lthr = () => (window.Recup && Recup.data && Recup.data.profile && Recup.data.profile.hrZones && Recup.data.profile.hrZones.lthr) || 168;
 // pas : { d: secondes, lo, hi (fraction de FTP), free?, label }
 function build(type, durMin, ph) {
@@ -987,6 +1001,13 @@ function build(type, durMin, ph) {
     ramp(600, .5, .75, "Échauffement progressif"); st(180, .9, "Montée"); st(120, .55, "Souple"); st(60, 1.1, "Ouverture"); st(240, .55, "Souple");
     free(1200, "TEST 20 MIN : le plus fort possible, régulier"); cool(600); title = "Test FTP 20 min";
     goal = `Le seul test qui mesure ce que tu tiens vraiment. À faire reposé (la veille facile), ventilateur à fond, en mode libre ou résistance (pas d'ERG) : le fichier laisse les 20 min libres. Pars à ta FTP actuelle les 5 premières minutes, monte un peu si ça tient, et vide-toi sur les 3 dernières. Ta FTP = ${Math.round(TEST_F * 100)} % de ta puissance moyenne sur les 20 min ; le Plan la lit tout seul après la séance.`;
+  } else if (type === "testr") {  // paliers en watts exacts : 100 W puis +20 W par minute à une FTP de 230 W
+    let F = FTP0; try { F = profile().ftp || FTP0; } catch (e) {}
+    const w0 = Math.max(80, Math.round(F * RAMP.w0 / 10) * 10), n = Math.ceil((F * RAMP.top - w0) / RAMP.dw) + 1, rf = rampFactor();
+    ramp(300, .4, w0 / F, "Échauffement");
+    for (let i = 0; i < n; i++) st(60, (w0 + i * RAMP.dw) / F, "Rampe");
+    cool(300); title = "Test rampe";
+    goal = `Paliers d'1 min : ${w0} W, puis +${RAMP.dw} W chaque minute, jusqu'à ne plus tenir la puissance (en ERG, arrête quand la cadence s'effondre sous 70). Pas besoin d'être reposé autant que pour le test de 20 min, mais pas le lendemain d'une grosse séance. Le test mesure ta meilleure minute, pas ce que tu tiens 1 h : Zwift et MyWhoosh en prennent 75 %, ce qui te surestime (tes tests rampe de 2026 donnaient 30 à 50 W de plus que tes 20 min). Le Plan prend ${Math.round(rf.f * 100)} %${rf.n ? `, calé sur tes ${rf.n} test${rf.n > 1 ? "s" : ""} rampe` : " (standard, faute de test rampe passé)"} : chiffre à confirmer par un test de 20 min.`;
   } else if (type === "testc") {
     ramp(900, .5, .75, "Échauffement progressif"); st(60, 1.05, "Ouverture"); st(240, .55, "Récup");
     free(10, "SPRINT : 6 à 8 s à fond"); st(230, .5, "Récup"); free(10, "SPRINT : 6 à 8 s à fond"); st(300, .5, "Récup");
@@ -1065,6 +1086,7 @@ function stepsTable(b, prof) {
   const base = l => l.split(/ \d/)[0];
   const rows = []; let i = 0;
   while (i < st.length) {
+    if (st[i].label === "Rampe") { let j = i; while (j < st.length && st[j].label === "Rampe") j++; rows.push({ ramp: st.slice(i, j) }); i = j; continue; }
     if (i + 3 < st.length && same(st[i], st[i + 2]) && same(st[i + 1], st[i + 3])) {
       let k = 1; while (i + 2 * k + 1 < st.length && same(st[i], st[i + 2 * k]) && same(st[i + 1], st[i + 2 * k + 1])) k++;
       let reps = k, j = i + 2 * k; if (same(st[j], st[i])) { reps++; j++; }
@@ -1077,7 +1099,8 @@ function stepsTable(b, prof) {
     if (out) return `${hrRange(f, prof) ? hrRange(f, prof) + " · " : ""}RPE ${RPE[Math.min(5, zoneOf(f))]}`;
     return (x.lo === x.hi ? `${W5(x.lo * prof.ftp)} W` : `${W5(x.lo * prof.ftp)} → ${W5(x.hi * prof.ftp)} W`) + ` <small>${Math.round(x.lo * 100)}${x.lo !== x.hi ? "-" + Math.round(x.hi * 100) : ""} %</small>`; };
   const dot = x => `<i style="background:${ZONES[zoneOf(x.free ? 1.02 : Math.max(x.lo, x.hi))][2]}"></i>`;
-  return `<table class="steps"><tbody>${rows.map(r => r.off
+  const rampRow = L => `<tr><td>${dot({ lo: 1.2, hi: 1.2 })}${L.length} × 1 min</td><td>Rampe<small>+${W5((L[1] ? L[1].lo - L[0].lo : 0) * prof.ftp)} W par minute, jusqu'à ne plus tenir</small></td><td class="tg">${W5(L[0].lo * prof.ftp)} → ${W5(L[L.length - 1].lo * prof.ftp)} W</td></tr>`;
+  return `<table class="steps"><tbody>${rows.map(r => r.ramp ? rampRow(r.ramp) : r.off
     ? (o => `<tr><td>${dot(r.on)}${r.reps} × ${cleanDur(r.on.d)}</td><td>${base(r.on.label)}<small>${o === "récup" ? `récup ${cleanDur(r.off.d)}` : `${cleanDur(r.off.d)} de ${o}`} entre chaque</small></td><td class="tg">${tgt(r.on)}<small>${o} : ${out ? (o === "récup" ? "très facile" : "même effort, cadence haute") : W5(r.off.lo * prof.ftp) + " W"}</small></td></tr>`)(/r[ée]cup|souple|entre/i.test(r.off.label) ? "récup" : base(r.off.label).toLowerCase())
     : `<tr><td>${dot(r.on)}${cleanDur(r.on.d)}</td><td>${base(r.on.label)}</td><td class="tg">${tgt(r.on)}</td></tr>`).join("")}</tbody></table>`;
 }
@@ -1236,6 +1259,11 @@ function detailHtml(W, it, prof) {
   if (b.st === "done" && b.acts && b.t === "test") {  // les séances MyWhoosh arrivent sur Garmin sans le nom du test : on lit le meilleur 20 min
     const w = Math.max(0, ...b.acts.map(a => (a.pc && a.pc["1200"]) || 0)), f = Math.round(w * TEST_F);
     if (w) h += `<p class="sg">Test 20 min : ${w} W de moyenne → <b>FTP ≈ ${f} W</b> (${Math.round(TEST_F * 100)} %).${f !== prof.ftp ? ` <button class="btn2" data-setftp="${f}">Utiliser ${f} W comme FTP</button>` : " C'est ta FTP actuelle."}</p>`;
+  }
+  if (b.st === "done" && b.acts && b.t === "testr") {  // meilleure minute de la séance × ton facteur (rampFactor), sans compter ce test dans le calage
+    const best = b.acts.reduce((m, a) => (a.pc && a.pc["60"] || 0) > (m && m.pc["60"] || 0) ? a : m, null), w = best ? best.pc["60"] : 0;
+    if (w) { const rf = rampFactor(rides(), new Set(b.acts.map(a => a.id))), f = W5(w * rf.f), std = W5(w * RAMP.std);
+      h += `<p class="sg">Test rampe : meilleure minute ${w} W → <b>FTP ≈ ${f} W</b> (${Math.round(rf.f * 100)} %${rf.n ? `, ton facteur sur ${rf.n} test${rf.n > 1 ? "s" : ""} rampe` : ", facteur standard"} ; Zwift et MyWhoosh diraient ${std} W). Ta FTP actuelle : ${prof.ftp} W.${f !== prof.ftp ? ` <button class="btn2" data-setftp="${f}">Utiliser ${f} W comme FTP</button>` : ""}</p>`; }
   }
   const opt = (v, cur, l) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${l}</option>`;
   const palOpts = sel => STEPS[b.t].map((_, k) => { const L = palLog().filter(x => x.t === b.t && x.k === k).sort((a, c) => a.d < c.d ? -1 : 1), e = L[L.length - 1];
@@ -1704,7 +1732,7 @@ async function open() {
 }
 window.Plan = { open, refresh: () => { if (Nav.curTab() === "plan" && PS.W) render(); }, ftp: () => profile().ftp, plannedFor, watch,
   _auto: autoAvail, _cfgFor: cfgFor,
-  _skip: setKeySkip, _key: { week: mon => weekKey(withWorkouts(effective(mon, cfgFor(mon), ctxFor(mon, fitness(), readiness())))), set: setKeyLog, log: keyLog }, muscuOn, doneOn, hardRide: a => hardRide(a, profile().ftp), TYPES, isKey, _build: build, _zwo: zwo, _gen: genWeek, _eff: effective, _cfg: getCfg, _phase: phase,
+  _skip: setKeySkip, _key: { week: mon => weekKey(withWorkouts(effective(mon, cfgFor(mon), ctxFor(mon, fitness(), readiness())))), set: setKeyLog, log: keyLog }, muscuOn, doneOn, hardRide: a => hardRide(a, profile().ftp), TYPES, isKey, _build: build, _zwo: zwo, _ramp: rampFactor, _gen: genWeek, _eff: effective, _cfg: getCfg, _phase: phase,
   _run: { place: placeRuns, hard: hardRun, slot: runSlot, cfg: runCfg, rcFor, setRc, ctx: runCtx, kinds: runKinds, build: buildRun, clean: cleanCfg, tss: runTss, RUN_EASY, RUN_V, RUN_IF, RUN_MIN, RUN_GROW, RUN_DELOAD, RUN_LONG, RUN_HARDMIN } };
 if (window.Seances) Seances.setTable(runTable);   // même tableau d'étapes que le détail d'une course
 migrateFtp();  // dès le chargement : la Synthèse et la charge lisent la même FTP que le Plan, même sans avoir ouvert le Plan
