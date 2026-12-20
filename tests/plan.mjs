@@ -137,7 +137,7 @@ console.log(`ok plan (garde-fou n°1) : ${Object.keys(ref.cases).length} cas ide
 // ======================================================================= 2 bis. tri des séances et semaine type (20/10/2026)
 {
   const P = planA, TY = P.TYPES, kept = Object.keys(TY).filter(k => !TY[k].sport && !TY[k].old);
-  same(kept, ["vo2r", "thr", "ss", "tempo", "end", "long", "grp", "rec", "test"], "menu vélo : 9 séances, les anciennes masquées");
+  same(kept, ["vo2r", "thr", "ss", "tempo", "end", "long", "grp", "rec", "test", "testr"], "menu vélo : 10 séances (test rampe à la main), les anciennes masquées");
   // aucune séance retirée n'est générée, quelle que soit la semaine, la config ou la forme
   for (let w = 0; w < 8; w++) for (const cfg of Object.values(CFGS)) for (const s of Object.values(SIT)) for (const prev of PREV) {
     const g = P._gen(monday(w), cfg, { ...s, prev });
@@ -190,6 +190,26 @@ console.log(`ok plan (garde-fou n°1) : ${Object.keys(ref.cases).length} cas ide
   const h = load(); h.store.set("planCfg", JSON.stringify({ ...CFGS.cinq, days: CFGS.cinq.days.map((d, i) => i === 1 ? { ...d, dur: 30 } : d) }));
   assert.equal(h.Plan._cfg().days[1].dur, 45);
   console.log(`ok plan (tri des séances) : semaine type ${lourd}, alternance ${typesW.join(" / ")}`);
+}
+
+// ======================================================================= 2 ter. test rampe (20/12/2026, à la main seulement)
+{ const acts = JSON.parse(read("../data/activities.json")).map(a => ({ ...a, dt: new Date(a.d), km: (a.m || 0) / 1000 }));
+  const q = load({ acts: acts.filter(a => RIDE.has(a.t)) }); q.store.set("planFtp", "230"); const r = q.Plan._build("testr", 60, { wk: 1, deload: false });
+  const R = r.steps.filter(st => st.label === "Rampe"), W = R.map(st => Math.round(st.lo * 230));
+  assert.equal(W[0], 100, "rampe : départ à 100 W pour 230 W de FTP"); assert.ok(W.every((w, i) => !i || w - W[i - 1] === 20), "rampe : +20 W par minute");
+  assert.ok(R.every(st => st.d === 60) && W[W.length - 1] >= 1.8 * 230 - 20, "rampe : paliers d'1 min jusqu'à 180 % de la FTP");
+  assert.ok(!r.steps.some(st => st.free), "rampe : en ERG, rien de libre"); assert.match(r.goal, /75 %/);
+  // échauffement au choix : 5 min (Zwift, défaut), 10 min, 15 min avec 2 activations, aucun ; la rampe ne change pas
+  const wu = k => q.Plan._build("testr", 60, { wk: 1, deload: false, wu: k }), ramps = b => JSON.stringify(b.steps.filter(st => st.label === "Rampe"));
+  assert.equal(r.steps[0].d, 300); assert.equal(wu("l").steps[0].d, 600);
+  assert.equal(wu("a").steps.filter(st => st.label === "Activation").length, 2); assert.equal(wu("n").steps[0].label, "Rampe");
+  assert.equal(wu("zz").steps[0].d, 300, "échauffement inconnu : celui de Zwift");
+  ["l", "a", "n"].forEach(k => assert.equal(ramps(wu(k)), ramps(r), "même rampe quel que soit l'échauffement"));
+  const f = q.Plan._ramp();   // 3 tests rampe Zwift de 2026 (mars, avril, juillet), le « Lite » abandonné écarté
+  assert.equal(f.n, 3); assert.ok(f.f > .6 && f.f < .65, "facteur perso : " + f.f);
+  assert.deepEqual(JSON.parse(JSON.stringify(q.Plan._ramp([]))), { f: .75, n: 0 }, "sans test rampe : facteur standard");
+  assert.ok(!q.Plan.TYPES.testr.old && q.Plan.isKey("testr"), "rampe : dans les menus, comptée comme séance dure");
+  console.log(`ok plan (test rampe) : ${R.length} paliers de ${W[0]} à ${W[W.length - 1]} W, facteur ${Math.round(f.f * 100)} % sur ${f.n} tests`);
 }
 
 // ======================================================================= 3. course (étape 5a)
