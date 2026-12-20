@@ -57,20 +57,20 @@ const POOLS = [["vo2r", "thr"], ["vo2r", "ss"], ["thr", "vo2r"], ["ss", "thr"]];
 const GRP_POOL = wi => wi % 2 ? ["thr", "ss"] : ["ss", "thr"];
 // Programme FTP par paliers (demande du 21/10/2026) : on ne change qu'une chose à la fois. Sweet spot / seuil : [blocs, durée d'un bloc (s),
 // % de la FTP, récup (s)] ; VO2max 30/15 : [séries, répétitions par série, % de la FTP, récup entre séries (s)].
-// Refonte du 20/12/2026 (demande de Nathan : « j'ai du mal à tenir les 10 min au seuil » puis « des formats reconnus : Zwift et la littérature
-// scientifique »). Chaque palier reprend un format nommé (STEP_SRC). Seuil : on part du FTP Builder de Zwift (semaine 6 : blocs de 5 min à
-// 100 %, 2 à 3 min de récup), puis Seiler et al. 2013 (4 × 8 min, 2 min de récup : la meilleure progression des trois formats testés) et
-// Lindsay et al. 1996 (6 à 8 × 5 min à 80 % de la puissance max aérobie, ≈ 105 % de la FTP, 1 min de récup). Sweet spot : « Devedeset » de
-// Zwift (3 × 10 min), puis les blocs « sous le seuil » de la méthode norvégienne (4 × 10, 3 × 15, 2 × 20 à 90-95 %, contrôlés, jamais à fond :
-// la mode du peloton pro depuis Uno-X et Ingebrigtsen) et le 2 × 20 classique (Coggan). Pratique d'entraîneurs : aucune étude contrôlée.
+// Refonte du 20/12/2026 (demande de Nathan : « j'ai du mal à tenir les 10 min au seuil » puis « des formats reconnus : Zwift et des études
+// récentes »). Chaque palier reprend un format nommé (STEP_SRC). Seuil : on part du FTP Builder de Zwift (semaine 6 : blocs de 5 min à
+// 100 %, 2 à 3 min de récup), puis Seiler et al. 2013 (4 × 8 min, 2 min de récup : meilleure progression que 4 × 4 et 4 × 16), un bloc de
+// plus, puis plus fort. Sweet spot : « Devedeset » de Zwift (3 × 10 min), puis Rønnestad et al. 2025 (Eur J Sport Sci, intervalles longs
+// « modérés » 10 à 14 min, récup = 1/4 du bloc, effort 14-15/20 : +4,5 % de puissance à 4 mmol, plus que le 30/15), ramenés à 75 min ; puis
+// le 2 × 20 classique (Coggan).
 const STEPS = {
-  ss: [[3, 600, .88, 300], [3, 720, .9, 300], [4, 600, .92, 120], [3, 900, .92, 180], [2, 1200, .92, 300], [2, 1200, .95, 300]],
-  thr: [[4, 300, 1, 180], [5, 300, 1, 150], [6, 300, 1, 120], [4, 480, 1, 120], [6, 300, 1.05, 60], [8, 300, 1.05, 60], [4, 480, 1.05, 120]],
+  ss: [[3, 600, .88, 300], [3, 720, .9, 180], [4, 600, .92, 150], [3, 840, .92, 210], [2, 1200, .92, 300], [2, 1200, .95, 300]],
+  thr: [[4, 300, 1, 180], [5, 300, 1, 150], [6, 300, 1, 120], [4, 480, 1, 120], [5, 480, 1, 120], [4, 480, 1.04, 120], [5, 480, 1.04, 120]],
   vo2r: [[2, 10, 1.15, 180], [2, 13, 1.15, 180], [3, 13, 1.15, 180], [3, 13, 1.18, 180], [3, 13, 1.2, 180]],
 };
 const STEP_SRC = {
-  ss: ["« Devedeset » de Zwift", "méthode norvégienne, version amateur (3 × 12)", "méthode norvégienne (4 × 10, récups courtes)", "méthode norvégienne (3 × 15)", "2 × 20 classique (Coggan, méthode norvégienne)", "2 × 20 classique (Coggan, méthode norvégienne)"],
-  thr: ["FTP Builder de Zwift, semaine 6", "FTP Builder de Zwift, semaine 6", "FTP Builder de Zwift, semaine 6", "Seiler et al. 2013 (4 × 8)", "Lindsay et al. 1996 (6 × 5 à 80 % de la PMA)", "Lindsay et al. 1996 (8 × 5 à 80 % de la PMA)", "Seiler et al. 2013 (4 × 8)"],
+  ss: ["« Devedeset » de Zwift", "Rønnestad et al. 2025 (intervalles longs modérés), version courte", "Rønnestad et al. 2025 (4 × 10, récup 2'30)", "Rønnestad et al. 2025 (3 × 14, récup 3'30)", "2 × 20 classique (Coggan)", "2 × 20 classique (Coggan), plus fort"],
+  thr: ["FTP Builder de Zwift, semaine 6", "FTP Builder de Zwift, semaine 6", "FTP Builder de Zwift, semaine 6", "Seiler et al. 2013 (4 × 8)", "Seiler et al. 2013 (4 × 8), un bloc de plus", "Seiler et al. 2013 (4 × 8), plus fort", "Seiler et al. 2013 (4 × 8), plus fort, un bloc de plus"],
 };
 const STEP_NAME = { ss: "Sweet spot", thr: "Seuil", vo2r: "VO2max 30/15" };
 const stepL = (t, k) => { const [n, L, pct] = STEPS[t][k]; return `#${k + 1} · ${t === "vo2r" ? `${n} × ${L} × 30/15` : `${n} × ${L / 60}'`} à ${Math.round(pct * 100)} %`; };
@@ -965,7 +965,7 @@ function build(type, durMin, ph) {
     for (let i = 0; i < reps; i++) { st(L, pct, `${th ? "Bloc seuil" : "Sweet spot"} ${i + 1}/${reps}`); if (i < reps - 1) st(R, .55, "Récupération"); }
     if (th) { fill(480); cool(clamp(T - used(), 300, 480)); } else { fill(360); cool(clamp(T - used(), 300, 360)); }
     title = `${th ? "Seuil" : "Sweet spot"} #${k + 1} · ${reps} × ${L / 60}'`; palier = k;
-    goal = `Palier ${k + 1}/${S_.length} : ${reps} blocs de ${L / 60} min à ${Math.round(pct * 100)} % de ta FTP, ${R / 60} min souples entre deux, cadence ${th ? "85-95" : "88-95"}, assis. Format : ${STEP_SRC[type][k]}. ${th ? (pct > 1 ? "Au-dessus de ta FTP avec des récups courtes : effort 8/10, régulier, le dernier bloc aussi propre que le premier. Chez des cyclistes entraînés, 6 à 8 × 5 min à cette intensité (Lindsay 1996) et 4 × 8 min (Seiler 2013) ont fait progresser le contre-la-montre et la puissance au seuil." : "Effort 7/10, régulier, le dernier bloc aussi propre que le premier. Des blocs courts que tu finis tous donnent plus de temps au seuil que des blocs de 10 min lâchés en route.") : "Sous ton seuil, contrôlé, jamais à fond (le principe de la méthode norvégienne : accumuler beaucoup de temps juste sous le seuil sans se cramer) : effort 6-7/10, respiration appuyée mais tu pourrais dire une phrase ; tu dois finir le dernier bloc en te disant que tu en aurais tenu 5 min de plus."}${L < L0 ? ` Blocs raccourcis à ${L / 60} min pour tenir dans la séance.` : ""} Séance faite : dis si elle est réussie (tous les blocs finis sans baisse de puissance ni effort maximal), « Palier » dans « Changer » pour en prendre un autre. Réussie, la suivante passe au palier d'après ; sinon tu refais celui-ci. Si ta FC monte sans plateau jusqu'à près de ta FC max, baisse de 3 % et finis le bloc.${reps < n || L < L0 ? ` La séance est trop courte pour ${n} blocs de ${L0 / 60} min : allonge-la pour faire le palier complet.` : ""}${L >= 1200 ? vo2note : ""}`;
+    goal = `Palier ${k + 1}/${S_.length} : ${reps} blocs de ${L / 60} min à ${Math.round(pct * 100)} % de ta FTP, ${R / 60} min souples entre deux, cadence ${th ? "85-95" : "88-95"}, assis. Format : ${STEP_SRC[type][k]}. ${th ? (pct > 1 ? "Au-dessus de ta FTP avec des récups courtes : effort 8/10, régulier, le dernier bloc aussi propre que le premier. Chez des cyclistes entraînés, 4 × 8 min au plus fort tenable avec 2 min de récup a fait mieux progresser que 4 × 4 et 4 × 16 (Seiler 2013)." : "Effort 7/10, régulier, le dernier bloc aussi propre que le premier. Des blocs courts que tu finis tous donnent plus de temps au seuil que des blocs de 10 min lâchés en route.") : "Sous ton seuil, contrôlé, jamais à fond (accumuler beaucoup de temps juste sous le seuil sans se cramer : chez des cyclistes entraînés, ces blocs longs ont fait gagner 4,5 % de puissance au seuil, Rønnestad 2025) : effort 6-7/10, respiration appuyée mais tu pourrais dire une phrase ; tu dois finir le dernier bloc en te disant que tu en aurais tenu 5 min de plus."}${L < L0 ? ` Blocs raccourcis à ${L / 60} min pour tenir dans la séance.` : ""} Séance faite : dis si elle est réussie (tous les blocs finis sans baisse de puissance ni effort maximal), « Palier » dans « Changer » pour en prendre un autre. Réussie, la suivante passe au palier d'après ; sinon tu refais celui-ci. Si ta FC monte sans plateau jusqu'à près de ta FC max, baisse de 3 % et finis le bloc.${reps < n || L < L0 ? ` La séance est trop courte pour ${n} blocs de ${L0 / 60} min : allonge-la pour faire le palier complet.` : ""}${L >= 1200 ? vo2note : ""}`;
   } else if (type === "tempo") {  // lendemain de la séance clé (proposition du 20/10/2026) : zone 2, puis 3 × 8 min de tempo en fin de séance
     ramp(420, .5, .65, "Échauffement"); const M = T - used() - 300 - 3 * 480 - 2 * 180;   // blocs de 10 min au plus (25/11/2026) : 3 × 8 au lieu de 2 × 12
     if (M >= 120) st(M, .67, "Zone 2");
