@@ -199,6 +199,12 @@ console.log(`ok plan (garde-fou n°1) : ${Object.keys(ref.cases).length} cas ide
   assert.equal(W[0], 100, "rampe : départ à 100 W pour 230 W de FTP"); assert.ok(W.every((w, i) => !i || w - W[i - 1] === 20), "rampe : +20 W par minute");
   assert.ok(R.every(st => st.d === 60) && W[W.length - 1] >= 1.8 * 230 - 20, "rampe : paliers d'1 min jusqu'à 180 % de la FTP");
   assert.ok(!r.steps.some(st => st.free), "rampe : en ERG, rien de libre"); assert.match(r.goal, /75 %/);
+  // échauffement au choix : 5 min (Zwift, défaut), 10 min, 15 min avec 2 activations, aucun ; la rampe ne change pas
+  const wu = k => q.Plan._build("testr", 60, { wk: 1, deload: false, wu: k }), ramps = b => JSON.stringify(b.steps.filter(st => st.label === "Rampe"));
+  assert.equal(r.steps[0].d, 300); assert.equal(wu("l").steps[0].d, 600);
+  assert.equal(wu("a").steps.filter(st => st.label === "Activation").length, 2); assert.equal(wu("n").steps[0].label, "Rampe");
+  assert.equal(wu("zz").steps[0].d, 300, "échauffement inconnu : celui de Zwift");
+  ["l", "a", "n"].forEach(k => assert.equal(ramps(wu(k)), ramps(r), "même rampe quel que soit l'échauffement"));
   const f = q.Plan._ramp();   // 3 tests rampe Zwift de 2026 (mars, avril, juillet), le « Lite » abandonné écarté
   assert.equal(f.n, 3); assert.ok(f.f > .6 && f.f < .65, "facteur perso : " + f.f);
   assert.deepEqual(JSON.parse(JSON.stringify(q.Plan._ramp([]))), { f: .75, n: 0 }, "sans test rampe : facteur standard");

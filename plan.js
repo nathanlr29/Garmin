@@ -803,6 +803,7 @@ function effBase(mon, c, ctx) {
     // vélo ajouté à la main un jour sans vélo (planOv[jour].bike = {}, demande de Nathan du 26/11/2026) : endurance 1 h MyWhoosh par défaut, « Changer » ensuite
     if (!bike && o.bike && typeof o.bike === "object" && !Array.isArray(o.bike)) bike = { t: "end", dur: 60, place: "mw", st: "plan", own: true, added: true };
     if (bike && o.t && TYPES[o.t]) { bike.t = o.t; bike.own = true; } if (bike && o.dur) { bike.dur = o.dur; bike.own = true; } if (bike && o.place) { bike.place = o.place; bike.own = true; } if (bike && Number.isInteger(o.k) && STEPS[bike.t] && o.k < STEPS[bike.t].length) { bike.k = o.k; bike.own = true; }
+    if (bike && RAMP_WU[o.wu]) bike.wu = o.wu;   // échauffement du test rampe
     // vélo retiré à la main (planOv[jour].bike = 0, demande de Nathan du 26/11/2026) : le jour passe en repos vélo, une sortie faite quand même compte « en plus »
     const bikeOff = !!(bike && o.bike === 0); if (bikeOff) bike = null;
     let run = it.run && !ctx.noRuns ? { ...it.run, st: "plan" } : null;   // une semaine figée avant le 24/11/2026 peut encore porter des courses placées
@@ -923,10 +924,11 @@ function effBase(mon, c, ctx) {
 }
 // ------------------------------------------------------------------ Contenu des séances vélo
 const TEST_F = .95;  // test de 20 min : FTP = 95 % de la puissance moyenne des 20 min
-// Test rampe (demande de Nathan du 20/12/2026) : paliers d'1 min, +20 W par palier, jusqu'à ne plus tenir. FTP = facteur × meilleure minute.
-// Le facteur standard (Zwift, MyWhoosh) est 75 % ; chez toi il est plus bas : il est recalé sur tes propres tests rampe, comparés à la FTP
-// mesurée (meilleur 20 min × 95 % ou meilleur 1 h) dans les 4 semaines autour de chacun. Au 20/12/2026 : 3 tests, 61 à 65 % (médiane 61 %).
-// Ces 20 min n'étaient pas des tests à fond : le facteur est plutôt un plancher.
+// Test rampe (demande de Nathan du 20/12/2026) : protocole Zwift à l'identique, choix de Nathan : 100 W, +20 W par minute jusqu'à ne plus tenir,
+// FTP = 75 % de la meilleure minute (Zwift fait foi). En repère seulement, pour en discuter après le test : le ratio FTP mesurée (meilleur
+// 20 min × 95 % ou 1 h, à ±4 semaines) / meilleure minute de tes rampes passées (rampFactor : 61 à 65 % sur 3 tests en 2026, médiane 61 %).
+// échauffement au choix (planOv[jour].wu) : z = celui de Zwift (5 min, défaut)
+const RAMP_WU = { z: "5 min (comme Zwift)", l: "10 min progressif", a: "15 min avec 2 activations", n: "Aucun (déjà échauffé)" };
 const RAMP = { w0: 100, dw: 20, top: 1.8, std: .75, lo: .58, hi: .78, win: 28, re: /ramp\s*test|test\s*(de\s*)?rampe/i };   // pas « Sweet Spot Ramps »
 function rampFactor(acts = rides(), exclude = new Set()) {
   const R = acts.filter(a => a.pc && a.pc["60"] && RAMP.re.test(a.n || "") && !exclude.has(a.id)), win = RAMP.win * 864e5, r = [];
@@ -1003,11 +1005,13 @@ function build(type, durMin, ph) {
     goal = `Le seul test qui mesure ce que tu tiens vraiment. À faire reposé (la veille facile), ventilateur à fond, en mode libre ou résistance (pas d'ERG) : le fichier laisse les 20 min libres. Pars à ta FTP actuelle les 5 premières minutes, monte un peu si ça tient, et vide-toi sur les 3 dernières. Ta FTP = ${Math.round(TEST_F * 100)} % de ta puissance moyenne sur les 20 min ; le Plan la lit tout seul après la séance.`;
   } else if (type === "testr") {  // protocole du test rampe Zwift (le même que tes 3 tests de calage) : 100 W, puis +20 W par minute, quelle que soit la FTP
     let F = FTP0; try { F = profile().ftp || FTP0; } catch (e) {}
-    const w0 = RAMP.w0, n = Math.ceil((F * RAMP.top - w0) / RAMP.dw) + 1, rf = rampFactor();
-    ramp(300, .4, w0 / F, "Échauffement");
+    const w0 = RAMP.w0, n = Math.ceil((F * RAMP.top - w0) / RAMP.dw) + 1, wu = RAMP_WU[ph.wu] ? ph.wu : "z";
+    if (wu === "z") ramp(300, .4, w0 / F, "Échauffement");
+    else if (wu === "l") ramp(600, .45, .7, "Échauffement progressif");
+    else if (wu === "a") { ramp(600, .45, .7, "Échauffement progressif"); st(60, 1, "Activation"); st(120, .5, "Souple"); st(60, 1, "Activation"); st(180, .45, "Souple"); }
     for (let i = 0; i < n; i++) st(60, (w0 + i * RAMP.dw) / F, "Rampe");
     cool(300); title = "Test rampe";
-    goal = `Protocole du test rampe Zwift, celui de tes tests de 2026 : paliers d'1 min, ${w0} W, puis +${RAMP.dw} W chaque minute, jusqu'à ne plus tenir la puissance (en ERG, arrête quand la cadence s'effondre sous 70). Pas besoin d'être reposé autant que pour le test de 20 min, mais pas le lendemain d'une grosse séance. Le test mesure ta meilleure minute, pas ce que tu tiens 1 h : Zwift et MyWhoosh en prennent 75 %, ce qui te surestime (tes tests rampe de 2026 donnaient 30 à 50 W de plus que tes 20 min). Le Plan prend ${Math.round(rf.f * 100)} %${rf.n ? `, calé sur tes ${rf.n} test${rf.n > 1 ? "s" : ""} rampe` : " (standard, faute de test rampe passé)"} : chiffre à confirmer par un test de 20 min. Fais-le avec ce fichier (ou la rampe de Zwift), pas avec la rampe intégrée de MyWhoosh : elle monte de 6 % de la FTP par minute (14 W pour toi), plus lentement, ce qui donne une meilleure minute plus basse et fausse le facteur.`;
+    goal = `Protocole du test rampe Zwift : ${wu === "n" ? "sans échauffement" : `échauffement ${RAMP_WU[wu].replace(" (comme Zwift)", "")}`}, puis paliers d'1 min à partir de ${w0} W, +${RAMP.dw} W chaque minute, jusqu'à ne plus tenir la puissance (en ERG, arrête quand la cadence s'effondre sous 70). Ta FTP = 75 % de ta meilleure minute, comme Zwift ; le Plan la lit après la séance. Pas le lendemain d'une grosse séance. Fais-le avec ce fichier ou la rampe de Zwift, pas avec la rampe intégrée de MyWhoosh (+6 % de la FTP par minute, 14 W pour toi) : le protocole ne serait plus celui de Zwift.`;
   } else if (type === "testc") {
     ramp(900, .5, .75, "Échauffement progressif"); st(60, 1.05, "Ouverture"); st(240, .55, "Récup");
     free(10, "SPRINT : 6 à 8 s à fond"); st(230, .5, "Récup"); free(10, "SPRINT : 6 à 8 s à fond"); st(300, .5, "Récup");
@@ -1262,8 +1266,9 @@ function detailHtml(W, it, prof) {
   }
   if (b.st === "done" && b.acts && b.t === "testr") {  // meilleure minute de la séance × ton facteur (rampFactor), sans compter ce test dans le calage
     const best = b.acts.reduce((m, a) => (a.pc && a.pc["60"] || 0) > (m && m.pc["60"] || 0) ? a : m, null), w = best ? best.pc["60"] : 0;
-    if (w) { const rf = rampFactor(rides(), new Set(b.acts.map(a => a.id))), f = W5(w * rf.f), std = W5(w * RAMP.std);
-      h += `<p class="sg">Test rampe : meilleure minute ${w} W → <b>FTP ≈ ${f} W</b> (${Math.round(rf.f * 100)} %${rf.n ? `, ton facteur sur ${rf.n} test${rf.n > 1 ? "s" : ""} rampe` : ", facteur standard"} ; Zwift et MyWhoosh diraient ${std} W). Ta FTP actuelle : ${prof.ftp} W.${f !== prof.ftp ? ` <button class="btn2" data-setftp="${f}">Utiliser ${f} W comme FTP</button>` : ""}</p>`; }
+    if (w) { const rf = rampFactor(rides(), new Set(b.acts.map(a => a.id))), f = Math.round(w * RAMP.std), d = f - prof.ftp;
+      h += `<p class="sg">Test rampe : meilleure minute ${w} W → <b>FTP ${f} W</b> (75 %, calcul de Zwift), ${d ? `${d > 0 ? "+" : "−"}${Math.abs(d)} W par rapport à ta FTP actuelle (${prof.ftp} W)` : "comme ta FTP actuelle"}.${f !== prof.ftp ? ` <button class="btn2" data-setftp="${f}">Utiliser ${f} W comme FTP</button>` : ""}</p>`
+        + (rf.n ? `<p class="note">Pour en discuter : sur tes ${rf.n} rampe${rf.n > 1 ? "s" : ""} précédente${rf.n > 1 ? "s" : ""}, ta FTP mesurée en 20 min ou 1 h valait ${Math.round(rf.f * 100)} % de la meilleure minute, ce qui ferait ${W5(w * rf.f)} W ici.</p>` : ""); }
   }
   const opt = (v, cur, l) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${l}</option>`;
   const palOpts = sel => STEPS[b.t].map((_, k) => { const L = palLog().filter(x => x.t === b.t && x.k === k).sort((a, c) => a.d < c.d ? -1 : 1), e = L[L.length - 1];
@@ -1273,7 +1278,7 @@ function detailHtml(W, it, prof) {
 ${b.relab && STEPS[b.t] ? `<select data-ov="fk" aria-label="Palier fait">${palOpts(b.w.k)}</select>` : ""}${b.relab ? `<button class="lnk" data-ovfreset="1">Revenir à la séance prévue</button>` : ""}</div>`;
   if (b.st === "plan" && (W.td < 0 || it.day >= W.td)) {
     h += `<div class="dmod"><span>Changer :</span><select data-ov="t" aria-label="Type">${Object.entries(TYPES).filter(([k, t]) => !t.sport && (!t.old || k === b.t)).map(([k, t]) => opt(k, b.t, t.l)).join("")}</select>
-${STEPS[b.t] ? `<select data-ov="k" aria-label="Palier">${palOpts(b.w.k)}</select>` : ""}
+${STEPS[b.t] ? `<select data-ov="k" aria-label="Palier">${palOpts(b.w.k)}</select>` : ""}${b.t === "testr" ? `<select data-ov="wu" aria-label="Échauffement">${Object.entries(RAMP_WU).map(([k, l]) => opt(k, b.wu || "z", "Échauffement : " + l)).join("")}</select>` : ""}
       <select data-ov="dur" aria-label="Durée">${DURS.map(d => opt(d, b.dur, fmtMin(d))).join("")}</select><select data-ov="place" aria-label="Lieu">${opt("mw", b.place, "MyWhoosh")}${opt("out", b.place, "Dehors")}</select>
       ${b.own && !b.added ? `<button class="lnk" data-ovreset="1">Revenir au plan</button>` : ""}<button class="lnk" data-ovbdel="1">${b.added ? "Retirer cette séance" : "Supprimer cette séance"}</button></div>`;
   }
@@ -1427,7 +1432,7 @@ function runKeyCtx() {
 }
 function withWorkouts(W) {
   const thr = W.items.some(it => it.run) ? Charge.params().runPace : null, RK = thr ? runKeyCtx() : {};
-  W.items.forEach(it => { if (it.bike) { it.bike.w = build(it.bike.t, it.bike.dur, { ...W.ph, date: it.date, k: it.bike.k });
+  W.items.forEach(it => { if (it.bike) { it.bike.w = build(it.bike.t, it.bike.dur, { ...W.ph, date: it.date, k: it.bike.k, wu: it.bike.wu });
       if (it.bike.rest) it.bike.w = { ...it.bike.w, title: "Repos (ou 45 min très faciles)", goal: "Lendemain de grosse journée : repos. Si tu as vraiment envie de rouler, 45 min très faciles, sans forcer, puis récupère (sommeil, glucides, protéines)." }; }
     if (it.run) it.run.w = buildRun(it.run.t, it.run.dur, thr, { ...RK, ...(it.run.flat ? { flat: 1 } : {}), k: LAD(it.run.t) ? (Number.isInteger(it.run.k) && it.run.k < LAD(it.run.t).length ? it.run.k : palFor(it.run.t, it.date)) : null }); });
   return W;
