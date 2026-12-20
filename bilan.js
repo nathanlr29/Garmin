@@ -201,12 +201,13 @@ function thrRunHtml(a, st) {
 async function openRun(a, body) {
   body.innerHTML = headerRun(a) + `<p class="note">Analyse en cours…</p>`;
   const st = await stream(a.id), thr = Charge.params().runPace, an = st ? analyzeRun(st, thr) : null;
-  body.innerHTML = headerRun(a) + tilesRun(a, an) + verdictRun(a, an) + (st ? `<section class="bm-sec"><h4>Déroulé <small>allure${st.h ? ", cardio" : ""}${st.a ? " et altitude" : ""}</small></h4><div id="bmChart"></div></section>` : "")
+  body.innerHTML = headerRun(a) + tilesRun(a, an) + verdictRun(a, an) + aiTop(a) + (st ? `<section class="bm-sec"><h4>Déroulé <small>allure${st.h ? ", cardio" : ""}${st.a ? " et altitude" : ""}</small></h4><div id="bmChart"></div></section>` : "")
     + zonesRunHtml(a, an) + enduRunHtml(an) + thrRunHtml(a, st) + (!st ? `<p class="note">${noStreamWhy(a)}</p>` : "")
-    + aiHtml(a) + `<div class="bm-foot"><a href="https://connect.garmin.com/modern/activity/${a.id}" target="_blank" rel="noopener">Voir sur Garmin Connect ↗</a><button class="btn2" data-bmclose>Fermer</button></div>`;
+    + aiEnd(a) + `<div class="bm-foot"><a href="https://connect.garmin.com/modern/activity/${a.id}" target="_blank" rel="noopener">Voir sur Garmin Connect ↗</a><button class="btn2" data-bmclose>Fermer</button></div>`;
   aiBind(a, body, st);
   if (window.Course && Course.bindUse) Course.bindUse(body);
   if (st) chartRun(document.getElementById("bmChart"), st, thr);
+  aiAuto(a, body);
 }
 
 // Séance prévue vs réalisée : on cale le profil prévu sur la puissance (décalage de départ), puis on mesure chaque effort
@@ -305,13 +306,14 @@ async function open(id) {
   const an = st ? analyze(a, st) : null;
   const co = st && plan && st.p && plan.place === "mw" && isIndoor(a) ? compliance(st, plan) : null;
   const blk = st ? blocks(st, ftpNow()) : [];
-  body.innerHTML = header(a) + tiles(a, an) + verdict(a, an, co, plan) + (st ? `<section class="bm-sec"><h4>Déroulé <small>${st.p ? "puissance" : "vitesse"}${st.h ? " et cardio" : ""}${co ? " · en pointillés : le prévu" : ""}</small></h4><div id="bmChart"></div></section>` : "")
+  body.innerHTML = header(a) + tiles(a, an) + verdict(a, an, co, plan) + aiTop(a) + (st ? `<section class="bm-sec"><h4>Déroulé <small>${st.p ? "puissance" : "vitesse"}${st.h ? " et cardio" : ""}${co ? " · en pointillés : le prévu" : ""}</small></h4><div id="bmChart"></div></section>` : "")
     + blocksHtml(blk) + (co ? planTable(co) : "") + zonesHtml(a, an) + enduHtml(an) + (!isIndoor(a) && st && st.g ? `<section class="bm-sec" id="bmWind"><h4>Vent subi</h4><p class="note">Récupération de la météo du jour…</p></section>` : "")
     + (!st ? `<p class="note">${noStreamWhy(a)}</p>` : "")
-    + aiHtml(a) + `<div class="bm-foot"><a href="https://connect.garmin.com/modern/activity/${a.id}" target="_blank" rel="noopener">Voir sur Garmin Connect ↗</a><button class="btn2" data-bmclose>Fermer</button></div>`;
+    + aiEnd(a) + `<div class="bm-foot"><a href="https://connect.garmin.com/modern/activity/${a.id}" target="_blank" rel="noopener">Voir sur Garmin Connect ↗</a><button class="btn2" data-bmclose>Fermer</button></div>`;
   aiBind(a, body, st);
   if (st) chart(document.getElementById("bmChart"), st, co ? { plan, shift: co.shift } : null, blk);
   if (!isIndoor(a) && st && st.g) { const w = await windFor(st).catch(() => null), box = document.getElementById("bmWind"); if (box) box.innerHTML = windHtml(a, w); }
+  aiAuto(a, body);
 }
 // ------------------------------------------------------------------ Commentaire de l'entraîneur (IA, Gemini par l'Apps Script de synchro)
 // À la demande seulement (bouton), jamais automatique. Refonte du 13/11/2026 : l'IA complète le bilan au lieu de le redire.
@@ -344,6 +346,14 @@ function aiCtx(a, body, st) {
   const page = aiPage(body);
   if (!window.IA || !IA.full) return page;
   return IA.full({ kind: "seance", about: IA.sessionAbout(a), page, extra: IA.sessionExtra(a, st), focus: a.id });
+}
+// Nouvelle séance (pop-up après la synchro, demande de Nathan du 20/12/2026) : le commentaire est placé sous le constat et demandé
+// tout seul, une fois le bilan complet (vent compris) ; un commentaire déjà gardé pour cette séance n'est pas redemandé.
+const aiTop = a => B.fresh === a.id ? aiHtml(a) : "", aiEnd = a => B.fresh === a.id ? "" : aiHtml(a);
+function aiAuto(a, body) {
+  if (B.fresh !== a.id) return;
+  const c = LS.get(K_AI + a.id, null), btn = body.querySelector("#bmAi [data-ai]");
+  if (btn && !(c && c.v === AI_NOTE_V && c.t)) btn.click();
 }
 function aiBind(a, body, st) {
   const sec = body.querySelector("#bmAi"); if (!sec) return;
