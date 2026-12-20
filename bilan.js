@@ -189,7 +189,7 @@ function chartRun(box, st, thrPace) {
   hit.addEventListener("pointermove", mv); hit.addEventListener("pointerdown", mv); hit.addEventListener("pointerleave", () => { hideTip(); cur.setAttribute("opacity", 0); });
 }
 function headerRun(a) {
-  return `<header class="bm-head"><div><div class="bm-k">Bilan de séance · course à pied</div><h3 id="bmTitle">${esc(a.n)}</h3>
+  return `<header class="bm-head"><div><div class="bm-k">${B.fresh === a.id ? "Nouvelle séance · " : ""}Bilan de séance · course à pied</div><h3 id="bmTitle">${esc(a.n)}</h3>
     <div class="bm-sub">${a.dt.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} à ${pad(a.dt.getHours())} h ${pad(a.dt.getMinutes())} · ${runIndoor(a) ? "tapis" : "dehors"}</div></div>
     <button class="bm-x" data-bmclose aria-label="Fermer">✕</button></header>`;
 }
@@ -293,7 +293,7 @@ function ensureModal() {
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !m.hidden) close(); });
   return m;
 }
-function close() { const m = document.getElementById("bmBack"); if (m) { m.hidden = true; document.documentElement.classList.remove("bm-open"); } hideTip(); }
+function close() { B.fresh = null; const m = document.getElementById("bmBack"); if (m) { m.hidden = true; document.documentElement.classList.remove("bm-open"); } hideTip(); }
 async function open(id) {
   const a = (S.all || []).find(x => x.id === id); if (!a) return;
   const m = ensureModal(); m.hidden = false; document.documentElement.classList.add("bm-open");
@@ -366,7 +366,7 @@ function noStreamWhy(a) {
 }
 function header(a) {
   const T = window.Plan && Plan.TYPES, pl = window.Plan && Plan.plannedFor ? Plan.plannedFor(a.d.slice(0, 10), "bike") : null;
-  return `<header class="bm-head"><div><div class="bm-k">Bilan de séance${pl ? ` · prévu : <span class="bm-badge" style="--tc:${T[pl.t].c}">${T[pl.t].l}</span>` : ""}</div><h3 id="bmTitle">${esc(a.n)}</h3>
+  return `<header class="bm-head"><div><div class="bm-k">${B.fresh === a.id ? "Nouvelle séance · " : ""}Bilan de séance${pl ? ` · prévu : <span class="bm-badge" style="--tc:${T[pl.t].c}">${T[pl.t].l}</span>` : ""}</div><h3 id="bmTitle">${esc(a.n)}</h3>
     <div class="bm-sub">${a.dt.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} à ${pad(a.dt.getHours())} h ${pad(a.dt.getMinutes())} · ${isIndoor(a) ? "home trainer" : "dehors"}</div></div>
     <button class="bm-x" data-bmclose aria-label="Fermer">✕</button></header>`;
 }
@@ -675,6 +675,32 @@ document.addEventListener("click", e => {
   if (!act || !(RIDE_TYPES.has(act.t) || isRun(act))) return;
   e.preventDefault(); open(id);
 }, true);
-document.addEventListener("velo:loaded", () => { B.idx = null; B.cache = {}; });
-window.Bilan = { open, close, progress, stream, _analyze: analyze, _blocks: { blocks, blocksAnswer, blocksHtml, BLK }, _compliance: compliance, _wind: windFor, _prog: { ftpPts, efPts, bestAt, bestSteps, ftpAnswer, efTrend, efAnswer, decAnswer, profileType, profileHtml, spreadLabels, PG }, _run: { paceTxt, pace: runPace, analyze: analyzeRun, zoneOf: runZoneOf, zones: RUN_ZONES, verdict: verdictRun, tiles: tilesRun } };
+document.addEventListener("velo:loaded", () => { B.idx = null; B.cache = {}; freshCheck(); });
+
+// ------------------------------------------------------------------ Nouvelle séance : bilan ouvert tout seul (demande de Nathan du 20/12/2026)
+// À chaque lecture des données (chargement, retour sur la page, toutes les 5 min), la séance vélo ou course la plus récente
+// arrivée depuis la dernière fois (clé bilanSeen = date de la dernière vue, par appareil) ouvre son bilan. Premier passage sur
+// un appareil : rien ne s'ouvre, la date est seulement notée. Séance de plus de 2 jours, ou de moins de 15 min (bout d’enregistrement) : rien.
+const K_SEEN = "bilanSeen", FRESH = { minS: 900, maxH: 48 };
+const freshOk = a => (RIDE_TYPES.has(a.t) || isRun(a)) && a.mt >= FRESH.minS;
+function freshPick(all, seen, now) {
+  const L = all.filter(freshOk).sort((x, y) => x.d < y.d ? -1 : 1), last = L[L.length - 1];
+  if (!last) return { seen, a: null };
+  if (seen == null) return { seen: last.d, a: null };
+  const nw = L.filter(a => a.d > seen);
+  if (!nw.length) return { seen, a: null };
+  const a = nw[nw.length - 1];
+  return { seen: a.d, a: now - a.dt <= FRESH.maxH * 36e5 ? a : null, more: nw.length - 1 };
+}
+const busy = () => ["splash", "recap"].some(id => document.getElementById(id)) || ["bmBack", "iaBack"].some(id => { const m = document.getElementById(id); return m && !m.hidden; });
+function freshCheck() {
+  let seen = null; try { seen = localStorage.getItem(K_SEEN); } catch (e) { return; }
+  const r = freshPick(S.all || [], seen, Date.now());
+  if (r.seen !== seen) try { localStorage.setItem(K_SEEN, r.seen); } catch (e) {}
+  if (!r.a) return;
+  // attend la fin de l'animation du jour et d'une autre fenêtre, puis 0,6 s de calme (le récap du mois part 250 ms après l'animation)
+  const go = (n = 0, calm = false) => n > 60 ? 0 : busy() ? setTimeout(() => go(n + 1), 500) : !calm ? setTimeout(() => go(n + 1, true), 600) : (B.fresh = r.a.id, open(r.a.id));
+  go();
+}
+window.Bilan = { open, close, progress, _fresh: freshPick, stream, _analyze: analyze, _blocks: { blocks, blocksAnswer, blocksHtml, BLK }, _compliance: compliance, _wind: windFor, _prog: { ftpPts, efPts, bestAt, bestSteps, ftpAnswer, efTrend, efAnswer, decAnswer, profileType, profileHtml, spreadLabels, PG }, _run: { paceTxt, pace: runPace, analyze: analyzeRun, zoneOf: runZoneOf, zones: RUN_ZONES, verdict: verdictRun, tiles: tilesRun } };
 })();
