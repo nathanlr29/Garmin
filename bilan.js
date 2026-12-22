@@ -702,14 +702,14 @@ function freshPick(all, seen, now) {
   const a = nw[nw.length - 1];
   return { seen: a.d, a: now - a.dt <= FRESH.maxH * 36e5 ? a : null, more: nw.length - 1 };
 }
-const busy = () => ["splash", "recap"].some(id => document.getElementById(id)) || ["bmBack", "iaBack"].some(id => { const m = document.getElementById(id); return m && !m.hidden; });
+const busy = () => ["splash", "recap", "annee"].some(id => document.getElementById(id)) || ["bmBack", "iaBack"].some(id => { const m = document.getElementById(id); return m && !m.hidden; });
 function freshCheck() {
   let seen = null; try { seen = localStorage.getItem(K_SEEN); } catch (e) { return; }
   const r = freshPick(S.all || [], seen, Date.now());
   if (r.seen !== seen) try { localStorage.setItem(K_SEEN, r.seen); } catch (e) {}
   if (!r.a) return;
   // attend la fin de l'animation du jour et d'une autre fenêtre, puis 0,6 s de calme (le récap du mois part 250 ms après l'animation)
-  const go = (n = 0, calm = false) => n > 60 ? 0 : busy() ? setTimeout(() => go(n + 1), 500) : !calm ? setTimeout(() => go(n + 1, true), 600) : (B.fresh = r.a.id, open(r.a.id));
+  const go = (n = 0, calm = false) => n > 60 ? 0 : busy() ? setTimeout(() => go(document.getElementById("recap") || document.getElementById("annee") ? n : n + 1), 500) : !calm ? setTimeout(() => go(n + 1, true), 600) : (B.fresh = r.a.id, open(r.a.id));
   go();
 }
 window.Bilan = { open, close, progress, _fresh: freshPick, stream, _analyze: analyze, _blocks: { blocks, blocksAnswer, blocksHtml, BLK }, _compliance: compliance, _wind: windFor, _prog: { ftpPts, efPts, bestAt, bestSteps, ftpAnswer, efTrend, efAnswer, decAnswer, profileType, profileHtml, spreadLabels, PG }, _run: { paceTxt, pace: runPace, analyze: analyzeRun, zoneOf: runZoneOf, zones: RUN_ZONES, verdict: verdictRun, tiles: tilesRun } };

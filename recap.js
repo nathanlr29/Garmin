@@ -768,7 +768,7 @@ function auto() {
   if (fromHash()) return;
   const St = SS(); if (!St) return;
   const now = new Date(), { y, m } = monthOf(now), { t0, t1 } = range(y, m), n = St.all.filter(a => inRange(a, t0, t1)).length;
-  if (!shouldAuto(now, lsGet(RCP.key), n)) return;
+  if (!shouldAuto(now, lsGet(RCP.key), n) || (window.Annee && (Annee.state || Annee.pending()))) return;   // le récap de l'année passe d'abord, celui du mois à l'ouverture suivante
   import(THREE_URL).catch(() => {});   // préchargé pendant l'animation du jour
   splashGone().then(() => setTimeout(() => open({ auto: true }), 250));
 }
@@ -785,5 +785,5 @@ if (typeof document !== "undefined" && document.addEventListener) {
   document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("[data-recap]"); if (a) { e.preventDefault(); open(); } });
 }
 
-window.Recap = { open, close, entryHtml, get state() { return P; }, cardHtml: (p, i) => cardHtml(p, i), _: { deM, RCP, REF, ROUTE, STOPS, CAMS, monthOf, mKey, range, shouldAuto, agg, durOf, monthsBefore, rankOf, valueBefore, bedMin, wakeMin, longestStreak, nightsOf, sleepAgg, gather, verdict, slides, toIcon, inPoly, snapIn, parsePath, contours, hmTxt, clockTxt, paceTxt, BREST_RENNES } };
+window.Recap = { open, close, entryHtml, get state() { return P; }, cardHtml: (p, i) => cardHtml(p, i), _: { deM, RCP, REF, ROUTE, STOPS, CAMS, monthOf, mKey, range, shouldAuto, agg, durOf, monthsBefore, rankOf, valueBefore, bedMin, wakeMin, longestStreak, nightsOf, sleepAgg, indoor, gather, verdict, slides, toIcon, inPoly, snapIn, parsePath, contours, hmTxt, clockTxt, paceTxt, BREST_RENNES } };
 })();

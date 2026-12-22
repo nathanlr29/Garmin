@@ -1,0 +1,34 @@
+/* Récap de l'année (annee.js) : story plein écran ; tout le visuel est dans le canevas, ici le cadre et les commandes. */
+html.an-open,html.an-open body{overflow:hidden}
+#annee{position:fixed;inset:0;z-index:130;display:grid;place-items:center;background:#000;color:#fff;outline:none;touch-action:manipulation;overscroll-behavior:contain;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#annee .an-f{position:relative;overflow:hidden;width:100%;height:100%}
+#annee canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#annee .an-say{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+#annee .an-load{position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:0 32px;text-align:center;font:italic 800 32px/1.1 var(--font-num)}
+#annee .an-hit{position:absolute;top:0;bottom:0;cursor:pointer}
+#annee .an-prev{left:0;width:30%}
+#annee .an-next{left:30%;right:0}
+#annee .an-top{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) 14px 0;pointer-events:none}
+#annee .an-bars{display:flex;gap:4px}
+#annee .an-bars i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.35);overflow:hidden}
+#annee .an-bars b{display:block;height:100%;background:#fff;transform:scaleX(0);transform-origin:left}
+#annee.dark .an-bars i{background:rgba(0,0,0,.25)}
+#annee.dark .an-bars b{background:#000}
+#annee .an-head{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+#annee .an-b{width:40px;height:40px;border:0;border-radius:50%;background:#000;color:#fff;font:600 14px/1 var(--font-ui);cursor:pointer;pointer-events:auto}
+#annee .an-act{position:absolute;left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 14px);display:flex;justify-content:flex-end;align-items:center;gap:8px;pointer-events:none}
+#annee .an-p{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#000;color:#fff;font:600 15px/1 var(--font-ui);cursor:pointer;pointer-events:auto;white-space:nowrap}
+#annee:not(.dark) .an-p,#annee:not(.dark) .an-b{background:#fff;color:#000}
+#annee.low .an-p{background:#fff;color:#000}
+#annee .an-act.fin{justify-content:center}
+#annee .an-act.fin .an-p{padding:0 13px;background:#000;color:#fff}
+#annee .an-act.fin .an-p.main{background:#fff;color:#000}
+#annee .an-p:disabled{opacity:.6}
+#annee .an-msg{padding:13px 16px;border-radius:22px;background:#000;font:600 14px/1.2 var(--font-ui);font-variant-numeric:tabular-nums}
+#annee button:focus-visible{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 0 2px #000}
+#annee.recording .an-pause,#annee.recording .an-hit{display:none}
+/* bouton de la barre, du 15 décembre au 31 janvier */
+.yrbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;margin-left:auto;border:0;border-radius:16px;background:var(--accent);color:#000;font:italic 800 18px/1 var(--font-num);cursor:pointer;flex:none}
+.yrbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.yrbtn{align-self:center}
+.yrbtn ~ .iabtn,.yrbtn ~ .setbtn{margin-left:-18px}

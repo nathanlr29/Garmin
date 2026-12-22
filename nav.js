@@ -131,7 +131,7 @@ function settingsOpen() {
       <section class="setsec"><h4>Synchronisation entre appareils ${SY ? SY.dot() : ""}</h4>
         <p class="note">Plan, graissage de chaîne, allure seuil, séances pour la montre et entraîneur IA passent par ta Google Sheet privée.</p>${SY ? SY.settingsHtml() : "<p class=\"note\">Indisponible.</p>"}</section>
       <section class="setsec"><h4>Affichage</h4><p class="note">Les cartes de détail se replient d'un toucher sur leur titre ; chaque appareil garde ton choix.</p>
-        <div class="syncbtns"><button class="btn" id="setFold">Tout replier comme au départ</button>${window.Recap ? '<a class="btn" href="#recap" data-setclose>Revoir le récap du mois</a>' : ""}</div></section>
+        <div class="syncbtns"><button class="btn" id="setFold">Tout replier comme au départ</button>${window.Recap ? '<a class="btn" href="#recap" data-setclose>Revoir le récap du mois</a>' : ""}${window.Annee ? `<a class="btn" href="#annee" data-setclose>Revoir ton année ${Annee.yearOf(new Date())}</a>` : ""}</div></section>
       <section class="setsec"><h4>Données</h4><p class="note">${u ? `Garmin lu le ${u.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} à ${u.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}, puis toutes les heures.` : "Pas encore de données Garmin."}</p></section>`;
     $("setIn").querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { themeSet(b.dataset.themeSet); draw(); });
     $("setFold").onclick = () => { foldReset(); $("setFold").textContent = "C'est fait : rouvre l'onglet"; document.querySelectorAll("[data-fbound]").forEach(c => { delete c.dataset.fbound; c.querySelector(":scope > h2 > .fold-btn")?.remove(); }); foldBind(); };
