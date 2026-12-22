@@ -336,8 +336,6 @@ function painter(cv, SL, H, px, brand) {
 
 // ------------------------------------------------------------------ Lecteur
 let P = null, trk = null;
-// polices du récap (canevas), chargées à son ouverture seulement : le reste du site utilise celle de l'appareil
-function fontCss() { if (document.getElementById("anFonts")) return; const l = document.createElement("link"); l.id = "anFonts"; l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=Barlow:wght@500;600&family=Barlow+Condensed:ital,wght@0,700;1,800&display=swap"; document.head.appendChild(l); return new Promise(r => { l.onload = l.onerror = r; }); }
 const tracksOf = () => trk || (trk = fetch("data/tracks.json").then(r => r.ok ? r.json() : {}).catch(() => { trk = null; return {}; }));
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const yearN = y => { const s = St(); return s && s.all ? s.all.filter(a => a.dt.getFullYear() === y).length : 0; };
@@ -352,7 +350,7 @@ async function open(o = {}) {
   p.q(".an-x").onclick = close; bind(p);
   try {
     const wait = (x, ms) => Promise.race([x, new Promise(r => setTimeout(r, ms))]);
-    const [tr] = await Promise.all([tracksOf(), wait(Promise.resolve(window.loadProfile && window.loadProfile()).catch(() => {}), 6000), wait(Promise.resolve(fontCss()).then(() => document.fonts ? Promise.all(FONTS.map(f => document.fonts.load(f, "é4"))) : 0).catch(() => {}), 4000)]);
+    const [tr] = await Promise.all([tracksOf(), wait(Promise.resolve(window.loadProfile && window.loadProfile()).catch(() => {}), 6000), wait(document.fonts ? Promise.all(FONTS.map(f => document.fonts.load(f, "é4"))).catch(() => {}) : 0, 4000)]);
     if (P !== p) return;
     p.R = gather(St().all, window.Recup && Recup.data, y, now, tr); p.SL = scenes(p.R);
   } catch (e) { console.error(e); if (P === p) p.q(".an-load").textContent = "Impossible de préparer ton année. Ferme et réessaie depuis les Réglages."; return; }
@@ -362,7 +360,7 @@ async function open(o = {}) {
 }
 function close() {
   const p = P; if (!p) return; P = null; if (p.rec) p.rec.cancel(); cancelAnimationFrame(p.raf); removeEventListener("keydown", p.onKey); removeEventListener("resize", p.onSize); document.removeEventListener("visibilitychange", p.onVis);
-  if (p.pt) p.pt.free(); if (p.url) URL.revokeObjectURL(p.url); p.el.remove(); document.documentElement.classList.remove("an-open"); if (/^#annee/.test(location.hash)) history.replaceState(null, "", location.pathname + (window.Nav && Nav.curTab() ? "#" + Nav.curTab() : ""));
+  if (p.pt) p.pt.free(); if (p.url) URL.revokeObjectURL(p.url); p.el.remove(); document.documentElement.classList.remove("an-open"); if (/^#annee/.test(location.hash)) history.replaceState(null, "", "#" + (window.Nav ? Nav.curTab() : "synthese")); mountBtn();
 }
 function layout(p) {   // téléphone : plein écran, hauteur logique adaptée ; écran large : cadre 9:16 centré
   const vw = innerWidth, vh = innerHeight, full = vw / vh < .62, H = full ? Math.round(clamp(W * vh / vw, 1740, 2400)) : 1920, w = Math.min(vw, vh * W / H), f = p.q(".an-f"); f.style.width = w + "px"; f.style.height = w * H / W + "px";
@@ -426,10 +424,14 @@ function record(p) {   // enregistre en temps réel : le lecteur joue la version
 // ------------------------------------------------------------------ Démarrage : seul une fois (après l'animation du jour), bouton de la barre, #annee
 const pending = () => { const now = new Date(); return shouldAuto(now, ls.get(KEY), yearN(yearOf(now))); };
 function fromHash() { const m = /^#annee(?:=(\d{4}))?$/.exec(location.hash); if (!m) return false; open(m[1] ? { year: +m[1] } : {}); return true; }
+function mountBtn() {
+  const now = new Date(), bar = document.querySelector(".appbar-in"), y = yearOf(now); if (!bar || document.getElementById("yrBtn") || !inWindow(now) || yearN(y) < MIN) return;
+  const b = document.createElement("button"); b.id = "yrBtn"; b.type = "button"; b.className = "yrbtn"; b.setAttribute("aria-label", `Revoir ton année ${y}`); b.innerHTML = `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 1l9 5-9 5z" fill="currentColor"/></svg>${y}`; b.onclick = () => open(); bar.insertBefore(b, document.getElementById("iaBtn") || document.getElementById("setBtn"));
+}
 let started = false;
 if (typeof document !== "undefined" && document.addEventListener) {
-  document.addEventListener("velo:loaded", () => { if (started) return; started = true; if (fromHash() || /^#recap/.test(location.hash) || !pending()) return; tracksOf();
-    open({ auto: true }); });
+  document.addEventListener("velo:loaded", () => { mountBtn(); if (started) return; started = true; if (fromHash() || /^#recap/.test(location.hash) || !pending()) return; tracksOf();
+    const t0 = Date.now(), w = () => !document.getElementById("splash") || Date.now() - t0 > 6000 ? open({ auto: true }) : setTimeout(w, 100); w(); });
   addEventListener("hashchange", () => { if (!P) fromHash(); });
 }
 window.Annee = { open, close, pending, yearOf, get state() { return P; }, _: { KEY, REF, inWindow, yearOf, shouldAuto, unpack, trimEnds, townsOn, placeOf, profil, gather, scenes, painter, kmB, chrono } };

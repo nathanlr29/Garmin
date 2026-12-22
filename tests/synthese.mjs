@@ -68,10 +68,9 @@ v = Y.listVariation(ls, NOW.getTime(), 30); assert.equal(v.cur, 260); assert.equ
 // couleur du score de récup : mêmes seuils (75 / 50 / 25) que Recup.scoreColor
 assert.match(read("../recup.js"), /function scoreColor\(s\) \{ return s >= 75 \? "var\(--teal\)" : s >= 50 \? "var\(--accent-2\)" : s >= 25 \? "var\(--amber\)" : "var\(--rose\)"; \}/);
 assert.deepEqual([100, 75, 74, 50, 49, 25, 24, 0].map(Y.recupColor), ["var(--good)", "var(--good)", "var(--info)", "var(--info)", "var(--warn)", "var(--warn)", "var(--bad)", "var(--bad)"]);
-// les couleurs de Recup.scoreColor existent dans les deux thèmes, et valent les états de la Synthèse
-const themes = read("../theme.css"), nv = (sel, k) => (themes.match(new RegExp(sel + "\\{[\\s\\S]*?" + k + ":([^;]+);")) || [])[1];
-for (const [a, b] of [["--teal", "--good"], ["--amber", "--warn"], ["--rose", "--bad"]]) assert.equal(nv(":root", a), `var(${b})`, `${a} = ${b}`);
-for (const k of ["--good", "--info", "--warn", "--bad", "--accent-2", "--deep", "--light", "--rem", "--awake", "--z1", "--z6"]) for (const sel of [":root", ':root\\[data-theme="dark"\\]']) assert.match(nv(sel, k) || "", /^#[0-9a-f]{3,6}$/, `${k} défini (${sel})`);
+// dans le thème nuit (onglet Récup), les couleurs de Recup.scoreColor valent les états de la Synthèse
+const night = read("../recup.css"), nv = k => (night.match(new RegExp("html\\.night\\{[^}]*?" + k + ":(#[0-9a-f]{6})")) || [])[1];
+for (const [a, b] of [["--teal", "--good"], ["--accent-2", "--info"], ["--amber", "--warn"], ["--rose", "--bad"]]) { assert.ok(nv(a), "couleur du thème nuit : " + a); assert.equal(nv(a), nv(b), `thème nuit : ${a} = ${b}`); }
 
 console.log(`ok synthese : fond ${f0.ctl.toFixed(2)} · fatigue ${f0.atl.toFixed(2)} · forme ${f0.tsb.toFixed(2)} identiques au Plan ; variations, répartition, semaines, indicateurs`);
 

@@ -1,5 +1,18 @@
-/* ------------------------------------------------------------------ Récupération */
+/* ------------------------------------------------------------------ Onglet Récup : toujours en mode nuit (noir OLED, couleurs de sommeil Garmin) */
 .headrow{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;flex-wrap:wrap}
+html.night{
+  --bg:#000000; --card:#141416; --raised:#1d1d20; --ink:#f4f4f6; --muted:#9b9ba4; --line:#2a2a2f; --ghost:#46464d;
+  --accent:#ff5b1f; --accent-ink:#ff7a45; --accent-soft:#2b160c;
+  /* états du score de récup (mêmes valeurs que RECUP_COL de synthese.js) */
+  --teal:#2fbf62; --accent-2:#3d9bff; --amber:#f2a20d; --rose:#ff5a5f;
+  --good:#2fbf62; --info:#3d9bff; --warn:#f2a20d; --bad:#ff5a5f;
+  /* phases de sommeil */
+  --deep:#2f46c8; --light:#5b8def; --rem:#a86cf0; --awake:#f0679e;
+  --hr:#ff4d6d; --h0:#1f1f23;
+  --glass:rgba(28,28,32,.55); --glass-edge:rgba(255,255,255,.16); --glass-line:rgba(255,255,255,.08); --glass-sel:rgba(255,91,31,.2);
+  color-scheme:dark;
+}
+html.night .chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#000}
 
 /* ------------------------------------------------------------------ Bilan du matin (anneau façon Garmin) */
 .morning{display:grid;grid-template-columns:auto 1fr 1fr;gap:24px 32px;align-items:center}
@@ -8,9 +21,9 @@
 .ring{position:relative;width:168px;height:168px}
 .ring svg{width:168px;height:168px}
 .ring .c{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
-.ring .n{font:700 62px/1 var(--font-num);letter-spacing:-.01em}
+.ring .n{font:italic 800 62px/1 var(--font-num);letter-spacing:-.01em}
 .ring .l{font-size:13px;color:var(--muted);margin-top:4px}
-.mtitle{font:700 30px/1.1 var(--font-num)}
+.mtitle{font:italic 800 30px/1.1 var(--font-num)}
 .msub{color:var(--muted);font-size:14px;margin:4px 0 14px}
 .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 18px}
 @media (max-width:520px){.kpis{grid-template-columns:repeat(2,1fr)}}
@@ -27,7 +40,7 @@
 
 /* ------------------------------------------------------------------ Navigation par jour */
 .mnav{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin:-4px 0 6px}
-.mnav input[type=date]{background:var(--raised);border:1px solid var(--line);color:var(--ink);border-radius:var(--r-md);padding:4px 8px;font:inherit;font-size:13.5px;min-height:30px}
+.mnav input[type=date]{background:var(--raised);border:1px solid var(--line);color:var(--ink);border-radius:var(--r-md);padding:4px 8px;font:inherit;font-size:13.5px;color-scheme:dark;min-height:30px}
 
 /* ------------------------------------------------------------------ Nuit */
 .navn{display:inline-flex;gap:6px;align-items:center;font-weight:500;color:var(--muted);font-size:13.5px}

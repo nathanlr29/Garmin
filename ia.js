@@ -345,7 +345,7 @@ function textOf(sels, root = document) {
   return out.join("\n");
 }
 // ce que montre l'onglet ouvert (sans la carte, le nom du parcours ni le point de départ)
-const PAGE = { "": ["#bw .scr .hd", "#bw .scr .pn"], recup: ["#rMorning", "#recup .rans"], plan: ["#plan .card"], sortie: ["#soTiles", "#soVerdict", "#soClimbs", "#soTips", "#soNut", "#soStops .stadv"], activites: ["#app .card"] };
+const PAGE = { synthese: ["#synthese .syblk"], recup: ["#rMorning", "#recup .rans"], plan: ["#plan .card"], sortie: ["#soTiles", "#soVerdict", "#soClimbs", "#soTips", "#soNut", "#soStops .stadv"], activites: ["#app .card"] };
 function pageText() { const t = window.Nav && Nav.curTab ? Nav.curTab() : ""; return PAGE[t] ? textOf(PAGE[t]).slice(0, 3500) : ""; }
 // Le texte envoyé. o = { kind, about (le sujet), page (ce que l'outil affiche déjà), extra (ce qu'il n'affiche pas), focus, now }.
 // Trop long : on raccourcit d'abord les listes (nuits, séances, semaines les plus anciennes), jamais le Plan ni le sujet.
@@ -435,38 +435,39 @@ function chatModal() {
   return m;
 }
 let tick = 0;
-function drawChat(busy, err, q) {
+function drawChat(busy, err) {
   clearInterval(tick);
   const m = chatModal(), C = chatState(), box = m.querySelector("#iaMsgs");
   box.innerHTML = (C.m.length ? "" : `<p class="note">Pose une question ou choisis une suggestion. Il répond avec tes données du jour.</p>`)
     + C.m.map(x => x.r === "u" ? `<div class="iamsg me">${esc_(x.t)}</div>` : `<div class="iamsg ia iatx">${html(x.t)}</div>`).join("")
-    + (busy && q ? `<div class="iamsg me">${esc_(q)}</div>` : "") + (busy ? `<div class="iamsg ia busy">L'entraîneur analyse tes données… <span class="iasec"></span></div>` : "") + (err ? `<p class="note iaerr">${esc_(err)}</p>` : "");
+    + (busy ? `<div class="iamsg ia busy">L'entraîneur analyse tes données… <span class="iasec"></span></div>` : "") + (err ? `<p class="note iaerr">${esc_(err)}</p>` : "");
   m.querySelector("#iaSugg").hidden = C.m.length > 0;
   m.querySelectorAll("#iaForm button, #iaSugg .chip").forEach(b => b.disabled = !!busy);
   if (busy) { const t0 = Date.now(); tick = setInterval(() => { const e = m.querySelector(".iasec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + " s"; else clearInterval(tick); }, 1000); }
   box.scrollTop = box.scrollHeight; const last_ = box.lastElementChild; if (last_ && last_.scrollIntoView) last_.scrollIntoView({ block: "nearest" });
 }
 let page0 = "";  // page ouverte au moment d'ouvrir la conversation
-// une question, une réponse : gardées dans la conversation du jour. Rend { t, note } ou lève une erreur en clair
-async function ask(q, page) {
-  if (!avail()) throw new Error("L'entraîneur passe par la synchronisation : configure-la sur cet appareil (Réglages)");
-  const C = chatState(); C.m.push({ r: "u", t: q }); C.m = C.m.slice(-MAX_TURNS); lsSet(K_CHAT, C);
-  try {
-    await ready();
-    const j = await Sync.ai({ kind: "chat", ctx: full({ kind: "chat", about: "conversation avec Nathan ; sa question est dans son message.", page: page != null ? page : page0 }), msgs: C.m.slice(-10) });
-    C.m.push({ r: "m", t: j.text + left(j) }); lsSet(K_CHAT, C); return { t: j.text + left(j), note: stale(j) };
-  } catch (e) { C.m.pop(); lsSet(K_CHAT, C); throw e; }
-}
 async function send(q) {
-  drawChat(true, "", q);
-  try { const r = await ask(q); drawChat(false, r.note); }
-  catch (e) { drawChat(false, "Indisponible : " + e.message + "."); const i = document.getElementById("iaIn"); if (i && !i.value) i.value = q; }
+  const C = chatState(); C.m.push({ r: "u", t: q }); C.m = C.m.slice(-MAX_TURNS); lsSet(K_CHAT, C); drawChat(true);
+  if (!avail()) { drawChat(false, "L'entraîneur passe par la synchronisation : configure-la sur cet appareil (bouton Réglages, en haut à droite)."); return; }
+  await ready();
+  try { const j = await Sync.ai({ kind: "chat", ctx: full({ kind: "chat", about: "conversation avec Nathan ; sa question est dans son message.", page: page0 }), msgs: C.m.slice(-10) });
+    C.m.push({ r: "m", t: j.text + left(j) }); lsSet(K_CHAT, C); drawChat(false, stale(j)); }
+  catch (e) { C.m.pop(); lsSet(K_CHAT, C); drawChat(false, "Indisponible : " + e.message + "."); const i = document.getElementById("iaIn"); if (i && !i.value) i.value = q; }
 }
 function chat(q) {
   page0 = pageText();
   const m = chatModal(); m.hidden = false; document.documentElement.classList.add("bm-open"); drawChat();
   if (q) send(q); else setTimeout(() => { const i = document.getElementById("iaIn"); if (i && matchMedia("(hover:hover)").matches) i.focus(); }, 50);
 }
+// bouton « Entraîneur » dans la barre du haut (seulement si la synchro est configurée)
+function addButton() {
+  const bar = document.querySelector(".appbar-in"); if (!bar || document.getElementById("iaBtn") || !avail()) return;
+  const b = document.createElement("button"); b.id = "iaBtn"; b.className = "iabtn"; b.type = "button"; b.setAttribute("aria-label", "Parler à ton entraîneur (IA)");
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Entraîneur</span>`;
+  b.onclick = () => chat(); bar.insertBefore(b, document.getElementById("setBtn"));
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", addButton); else addButton();
 const relOf = (d, now = new Date()) => rel(typeof d === "string" ? fromYmd(d) : d, now);   // « aujourd'hui (ven. 13/11) » pour les sujets des encarts
-window.IA = { mount, chat, ask, history: () => chatState().m, reset: () => lsSet(K_CHAT, { d: ymd(new Date()), m: [] }), avail, effNum, data, textOf, full, ready, html, stale, stamp, sessionExtra, sessionAbout, morningExtra, weekExtra, rel: relOf, hh, _: { rel, gap, splits, segs, facts, similar, around, nextPlanned, actLine, nightLine, KIND, AI_V } };
+window.IA = { mount, chat, data, textOf, full, ready, html, stale, stamp, sessionExtra, sessionAbout, morningExtra, weekExtra, rel: relOf, hh, _: { rel, gap, splits, segs, facts, similar, around, nextPlanned, actLine, nightLine, KIND, AI_V } };
 })();

@@ -50,7 +50,7 @@ function inPeriod() {
 }
 function renderRecup() {
   const box = $("recup"), D = RC.data;
-  $("title").textContent = "Ta récupération";
+  $("title").textContent = "Ma récupération"; document.title = "Ma récupération";
   const u = D.updated_at ? new Date(D.updated_at) : null;
   const per = [[30, "30 jours"], [90, "90 jours"], ["year", String(new Date().getFullYear())]];
   box.innerHTML = `
@@ -233,9 +233,8 @@ function renderNight() {
     });
     box.innerHTML = s + "</svg>";
     box.querySelector("svg").addEventListener("pointermove", e => {
-      // lu à l'heure du doigt, pas au bloc touché : on peut glisser sur toute la hauteur
-      const b = e.currentTarget.getBoundingClientRect(), t = t0 + ((e.clientX - b.left) * W / b.width - L) / (W - L - 6) * span, h = n.hyp.find(([st, mins]) => { const a = parseLocal(st).getTime(); return t >= a && t < a + mins * 6e4; }); if (!h) return hideTip();
-      const [st, mins, k] = h, a = parseLocal(st);
+      const r = e.target.closest("rect[data-i]"); if (!r) return hideTip();
+      const [st, mins, k] = n.hyp[+r.dataset.i], a = parseLocal(st);
       showTip(e, `<b>${STAGES[k][0]}</b><br>${clock(a)} → ${clock(new Date(a.getTime() + mins * 6e4))} · ${mins} min`);
     });
     box.querySelector("svg").addEventListener("pointerleave", hideTip);
@@ -930,16 +929,15 @@ function fatigueNow(days, acts, today = new Date()) {
     return p.length >= FAT.minBase && l.length >= 4 ? { now: avg(l), ref: med ? medOf(p) : avg(p) } : null; };
   const rhr = cmp(rhrOf), sl = cmp(d => d.sl ? d.sl / 60 : null, true), st = cmp(d => d.stress ?? null);
   const respN = last.filter(d => { const r = respOf(d) != null ? respAt(days, days.indexOf(d)) : null; return r && (r.level === "watch" || r.level === "alert"); }).length;
-  const loads = ch.dayLoads(acts), S = ch.series(loads, today, 400), S1 = ch.series(loads, today, 120),   // fraîcheur du jour : 120 jours, comme le Plan et l'accueil ; 400 pour l'historique
-    fp = ch.fatiguePart(today, acts);
+  const loads = ch.dayLoads(acts), S = ch.series(loads, today, 400), fp = ch.fatiguePart(today, acts);
   const first = (acts || []).reduce((m, a) => a.d && a.d < m ? a.d : m, "9999"), warm = first < "9999" ? keyAdd(first.slice(0, 10), FAT.warm) : "9999";
   const tsbMap = new Map(S.days.filter(x => x.d >= warm).map(x => [x.d, x.tsb]));
   const past = S.days[S.days.length - 1 - FAT.back], ctlPct = past && past.d >= warm && past.ctl > 0 ? (S.ctl / past.ctl - 1) * 100 : null;
-  const loaded = S1.tsb <= FAT.loaded || !!(fp && fp.ratio >= FAT.ratioHi);
+  const loaded = S.tsb <= FAT.loaded || !!(fp && fp.ratio >= FAT.ratioHi);
   const hrvLow = t.zone === "below", rhrUp = !!rhr && rhr.now - rhr.ref >= FAT.rhrHi, respUp = respN >= 2;
   const body = hrvLow || (rhrUp && respUp);
   return { k: body ? (loaded ? "training" : "elsewhere") : loaded ? "absorb" : "fresh", t, rhr, sl, st, respN, rhrUp, respUp, hrvLow,
-    tsb: S1.tsb, ctl: S1.ctl, ctlPct, fp, loaded, spell: lowSpells(N, k => tsbMap.has(k) ? tsbMap.get(k) : null), N: N.length };
+    tsb: S.tsb, ctl: S.ctl, ctlPct, fp, loaded, spell: lowSpells(N, k => tsbMap.has(k) ? tsbMap.get(k) : null), N: N.length };
 }
 const sgn = (v, d = 0) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf(Math.abs(v), d)}`;
 function spellLine(sp) {
@@ -1086,8 +1084,7 @@ function welch(yes, no, f) {
   const d = m(a) - m(b), se = Math.sqrt(va(a) / a.length + va(b) / b.length);
   return { d, t: se ? d / se : 0 };
 }
-// facteurs qui jouent nettement sur tes nuits, du plus fort au plus faible : [{ label, sub, n, ds (points de score), dm (minutes), dh (VFC), w }]
-function cmpRows() {
+function renderCmp() {
   const N = RC.nights.filter(d => d.score != null || d.sl), isHard = a => window.Plan && Plan.hardRide ? Plan.hardRide(a) : (a.te || 0) >= 3.5;
   const load = d => dayActivities(d).reduce((s, a) => s + (window.Charge ? Charge.tssOf(a) : 0), 0);
   // coucher habituel : médiane des 30 nuits d'avant (en minutes depuis 18 h)
@@ -1115,10 +1112,6 @@ function cmpRows() {
     rows.push({ label, sub, n: yes.length, ds: S_ ? S_.d : 0, dm: M ? M.d : 0, dh: Hv ? Hv.d : null, w: Math.max(S_ ? Math.abs(S_.d) / 5 : 0, M ? Math.abs(M.d) / 20 : 0) });
   });
   rows.sort((a, b) => b.w - a.w); rows.splice(CMP.max);
-  return rows;
-}
-function renderCmp() {
-  const rows = cmpRows(), N = RC.nights;
   if (!rows.length) { $("rCmpAns").textContent = N.length < 30 ? "Pas encore assez de nuits pour voir ce qui joue sur ton sommeil." : "Rien ne ressort nettement : tes nuits varient sans lien clair avec ce qui est mesuré ici."; $("rCmp").innerHTML = ""; return; }
   const top = rows[0], eff = r => Math.abs(r.ds) / 5 >= Math.abs(r.dm) / 20 ? `${r.ds >= 0 ? "+" : "−"}${nf(Math.abs(r.ds), 1)} pts de score` : `${r.dm >= 0 ? "+" : "−"}${nf(Math.abs(r.dm))} min de sommeil`;
   $("rCmpAns").innerHTML = `Ce qui joue le plus sur tes nuits : <b>${top.label.toLowerCase()}</b> (${eff(top)} en moyenne).`;
@@ -1166,12 +1159,10 @@ async function ensure(target, after) {
   if (!RC.data) { RC.data = RC.env.plain; prep(); }
   return true;
 }
-// relit le fichier de récup (retour sur l'application) ; vrai s'il a changé
-async function reload() { const env = await fetchEnv(); if (!env || (RC.env && env.data === RC.env.data)) return false; RC.env = env; RC.data = env.plain; prep(); return true; }
-window.Recup = { ensure, reload, cmpRows, recoScore, scoreColor, _: { REC, RESP, RESP_WHY, SRI, HM, sriAt, sriAnswer, sleepTarget, targetLine, healthAt, healthAnswer, recovLeft, hrvTrend, hrvTrendAnswer, lowCause, lowNightsLine, LOWC, BIG, reactions, bigPredict, bigAnswer, bigSleepLine, lastBigLine, bedTarget, muscuMornings, nextBig, aheadHtml, nightAnswer, respAt, respTrend, respAnswer, WT, weightSeries, syncWeight, weightTrend, weightAnswer, FAT, fatigueNow, fatigueAnswer, lowSpells, spellLine, sportCost, sportLine, weekProfile, weekLine, fatigueTips, fatigueAlert, fatigueShort }, tonight, get data() { return RC.data; }, get days() { return RC.days; }, open: openRecup, hm, clock };
+window.Recup = { ensure, recoScore, scoreColor, _: { REC, RESP, RESP_WHY, SRI, HM, sriAt, sriAnswer, sleepTarget, targetLine, healthAt, healthAnswer, recovLeft, hrvTrend, hrvTrendAnswer, lowCause, lowNightsLine, LOWC, BIG, reactions, bigPredict, bigAnswer, bigSleepLine, lastBigLine, bedTarget, muscuMornings, nextBig, aheadHtml, nightAnswer, respAt, respTrend, respAnswer, WT, weightSeries, syncWeight, weightTrend, weightAnswer, FAT, fatigueNow, fatigueAnswer, lowSpells, spellLine, sportCost, sportLine, weekProfile, weekLine, fatigueTips, fatigueAlert, fatigueShort }, tonight, get data() { return RC.data; }, get days() { return RC.days; }, open: openRecup, hm, clock };
 
 // ------------------------------------------------------------------ Démarrage
-document.addEventListener("velo:loaded", () => { if (Nav.curTab() !== "recup") return; if (RC.data) renderRecup(); });
+document.addEventListener("velo:loaded", () => { if (Nav.curTab() !== "recup") return; $("title").textContent = "Ma récupération"; if (RC.data) renderRecup(); });
 let rT2, lastW2 = innerWidth;
 addEventListener("resize", () => { if (innerWidth === lastW2) return; lastW2 = innerWidth; clearTimeout(rT2); rT2 = setTimeout(() => { if (Nav.curTab() === "recup" && RC.data) renderRecup(); }, 150); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Nav.curTab() === "recup") openRecup(true); });

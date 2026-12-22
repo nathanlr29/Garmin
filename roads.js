@@ -7,7 +7,7 @@
 const FOOT = new Set(["running", "trail_running", "track_running", "walking", "hiking"]);
 const RUNK = new Set(["running", "trail_running", "track_running"]);
 const RD = { cell: 40, step: 20, recent: 30 };   // grille de 40 m, tracé recoupé tous les 20 m, « récent » = 30 jours
-const COL = { bike: "#f26a0a", foot: "#8d8680", new: "#14110f" };
+const COL = { bike: "#fc4c02", foot: "#a855f7", new: "#1e88e5" };
 const ST = { raw: null, busy: null, stats: {} };
 const nf = (n, d = 0) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d }).format(n);
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -64,7 +64,7 @@ function answer(s, sp, first, missing) {
   if (!s.uniq) return missing ? `Tes tracés arrivent : ${missing} activités dehors à récupérer, la carte se remplit à chaque mise à jour.` : "Pas encore de tracé dehors à afficher.";
   const share = Math.round(s.uniq / s.tot * 100);
   return `<b>${nf(s.uniq)} km de routes différentes</b> ${what} depuis ${MOIS[first.getMonth()]} ${first.getFullYear()}, sur ${nf(s.tot)} km parcourus (${share} % de routes différentes, le reste tu le connais déjà).`
-    + (s.nRecent ? ` Ces 30 derniers jours : <b>${nf(s.newRecent)} km de routes nouvelles</b> en ${s.nRecent} sortie${s.nRecent > 1 ? "s" : ""}, en noir.` : " Rien de nouveau ces 30 derniers jours.")
+    + (s.nRecent ? ` Ces 30 derniers jours : <b>${nf(s.newRecent)} km de routes nouvelles</b> en ${s.nRecent} sortie${s.nRecent > 1 ? "s" : ""}, en bleu.` : " Rien de nouveau ces 30 derniers jours.")
     + (missing ? ` La carte se complète : encore ${missing} tracé${missing > 1 ? "s" : ""} à récupérer en entier${missing > 30 ? ", d'ici une ou deux mises à jour" : ", à la prochaine mise à jour"}.` : "");
 }
 

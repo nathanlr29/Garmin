@@ -27,3 +27,8 @@ html.an-open,html.an-open body{overflow:hidden}
 #annee .an-msg{padding:13px 16px;border-radius:22px;background:#000;font:600 14px/1.2 var(--font-ui);font-variant-numeric:tabular-nums}
 #annee button:focus-visible{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 0 2px #000}
 #annee.recording .an-pause,#annee.recording .an-hit{display:none}
+/* bouton de la barre, du 15 décembre au 31 janvier */
+.yrbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;margin-left:auto;border:0;border-radius:16px;background:var(--accent);color:#000;font:italic 800 18px/1 var(--font-num);cursor:pointer;flex:none}
+.yrbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.yrbtn{align-self:center}
+.yrbtn ~ .iabtn,.yrbtn ~ .setbtn{margin-left:-18px}

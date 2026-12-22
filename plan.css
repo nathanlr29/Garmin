@@ -4,7 +4,7 @@
 @media (max-width:760px){#plan .goalcard .gc{grid-template-columns:1fr}}
 #plan .gl{font-size:14px;color:var(--muted);font-weight:600}
 #plan .gl small{font-weight:400;font-size:12px}
-#plan .gv{display:flex;align-items:baseline;gap:4px;margin:2px 0 10px;font:700 56px/1 var(--font-num);letter-spacing:-.01em}
+#plan .gv{display:flex;align-items:baseline;gap:4px;margin:2px 0 10px;font:italic 800 56px/1 var(--font-num);letter-spacing:-.01em}
 #plan .gv input{width:1.75em;font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--ghost);padding:0;-moz-appearance:textfield}
 #plan .gv input::-webkit-outer-spin-button,#plan .gv input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 #plan .gv input:focus{outline:none;border-bottom-color:var(--accent)}
@@ -130,7 +130,7 @@
 #plan .factions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .btn2{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:var(--r-md);padding:9px 16px;font:600 14.5px/1.2 var(--font-ui);cursor:pointer;min-height:40px}
 .btn2:hover{border-color:var(--ghost)}
-.btn2.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn2.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn2.primary:hover{background:var(--accent-ink);border-color:var(--accent-ink)}
 .btn2.ghost{background:transparent}
 .btn2:disabled{opacity:.4;cursor:default}
@@ -155,7 +155,7 @@
 @media (max-width:720px){.toast{bottom:calc(var(--bar-h) + var(--bar-gap) + 12px)}}
 
 #plan .today .tdv,#plan .rank .tdv{display:flex;align-items:baseline;gap:8px}
-#plan .tdv b{font:700 46px/1 var(--font-num);letter-spacing:-.01em}
+#plan .tdv b{font:italic 800 46px/1 var(--font-num);letter-spacing:-.01em}
 #plan .tdv span{font-size:14.5px;color:var(--muted);font-weight:600}
 #plan .tdbar{position:relative;height:12px;border-radius:2px;background:var(--h0);margin:12px 0 6px;overflow:hidden}
 #plan .tdbar div{position:absolute;top:0;bottom:0}
@@ -168,7 +168,7 @@
 #plan .tdmsg{font-size:14.5px;line-height:1.45;margin:10px 0 0}
 #plan .rkrow{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
 #plan .rktop{text-align:right;font-size:13.5px;color:var(--muted)}
-#plan .rktop b{display:block;font:700 40px/1 var(--font-num);color:var(--accent)}
+#plan .rktop b{display:block;font:italic 800 40px/1 var(--font-num);color:var(--accent)}
 #plan .rkbar{position:relative;height:8px;border-radius:2px;background:var(--h0);margin:12px 0 4px}
 #plan .rkbar div{height:100%;border-radius:2px;background:var(--accent)}
 #plan .rkbar i{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink)}
@@ -186,7 +186,7 @@ html.bm-open{overflow:hidden}
 .bm-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:14px}
 .bm-k{font-size:13.5px;font-weight:500;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .bm-badge{color:var(--ink);background:var(--raised);background:color-mix(in srgb,var(--tc) 22%,var(--card));border-radius:var(--r-sm);padding:2px 7px;font-size:12px;font-weight:700}
-.bm h3{font:700 30px/1.05 var(--font-num);margin-top:4px;overflow-wrap:anywhere}
+.bm h3{font:italic 800 30px/1.05 var(--font-num);margin-top:4px;overflow-wrap:anywhere}
 .bm-sub{font-size:13.5px;color:var(--muted);margin-top:4px}
 .bm-x{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:50%;width:38px;height:38px;font-size:15px;cursor:pointer}
 .bm-x:hover{border-color:var(--ghost)}
