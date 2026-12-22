@@ -9,8 +9,8 @@ const rad = x => x * Math.PI / 180, deg = x => x * 180 / Math.PI;
 const hms = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${pad(m)}` : `${m} min${s < 600 && s % 60 ? ` ${pad(s % 60)} s` : ""}`; };
 const pct = v => `${nf(v * 100)} %`;
 const LS = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } } };
-const PZ = [[.55, "Z1 récup", "#8e8e93"], [.75, "Z2 endurance", "#2e8bff"], [.9, "Z3 tempo", "#3fbf5f"], [1.05, "Z4 seuil", "#ffc21a"], [1.2, "Z5 VO2max", "#ff6a2a"], [1.5, "Z6 anaérobie", "#ff2e2e"], [99, "Z7 sprint", "#a855f7"]];   // couleurs MyWhoosh / Zwift
-const HZC = ["#8e8e93", "#2e8bff", "#3fbf5f", "#ffc21a", "#ff6a2a"];
+const PZ = [[.55, "Z1 récup", "var(--z1)"], [.75, "Z2 endurance", "var(--z2)"], [.9, "Z3 tempo", "var(--z3)"], [1.05, "Z4 seuil", "var(--z4)"], [1.2, "Z5 VO2max", "var(--z5)"], [1.5, "Z6 anaérobie", "var(--z6)"], [99, "Z7 sprint", "var(--z7)"]];   // couleurs MyWhoosh / Zwift
+const HZC = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--z4)", "var(--z5)"];
 const HZN = ["Z1 récup", "Z2 endurance", "Z3 tempo", "Z4 seuil", "Z5 VO2max"];
 const HZL = ["zone 1 (récup)", "zone 2 (endurance)", "zone 3 (tempo)", "zone 4 (seuil)", "zone 5 (VO2max)"];
 
@@ -78,7 +78,7 @@ const isRun = a => !!(window.Charge && Charge.RUN_TYPES.has(a.t));
 const runIndoor = a => a.t === "treadmill_running" || a.t === "virtual_run";
 const RUN_MIN_KMH = 3;          // en dessous de 3 km/h on est à l'arrêt : exclu des moyennes, des zones et de l'axe d'allure
 // zones d'allure autour de l'allure seuil : bornes hautes en fraction de la VITESSE seuil (< 78 %, 78-88, 88-95, 95-102, > 102 %)
-const RUN_ZONES = [[.78, "Z1 récup", "#8e8e93"], [.88, "Z2 endurance", "#2e8bff"], [.95, "Z3 tempo", "#3fbf5f"], [1.02, "Z4 seuil", "#ffc21a"], [99, "Z5 VO2max", "#ff6a2a"]];
+const RUN_ZONES = [[.78, "Z1 récup", "var(--z1)"], [.88, "Z2 endurance", "var(--z2)"], [.95, "Z3 tempo", "var(--z3)"], [1.02, "Z4 seuil", "var(--z4)"], [99, "Z5 VO2max", "var(--z5)"]];
 const RUN_DEC_SKIP = 600;       // découplage allure/FC : on retire les 10 premières minutes…
 const RUN_DEC_MIN = 1200;       // …et il faut au moins 20 minutes ensuite
 const RUN_CADENCE_LOW = 160;    // pas/min : en dessous, le bilan le signale
@@ -702,7 +702,7 @@ function freshPick(all, seen, now) {
   const a = nw[nw.length - 1];
   return { seen: a.d, a: now - a.dt <= FRESH.maxH * 36e5 ? a : null, more: nw.length - 1 };
 }
-const busy = () => ["splash", "recap", "annee"].some(id => document.getElementById(id)) || ["bmBack", "iaBack"].some(id => { const m = document.getElementById(id); return m && !m.hidden; });
+const busy = () => ["recap", "annee"].some(id => document.getElementById(id)) || ["bmBack", "iaBack"].some(id => { const m = document.getElementById(id); return m && !m.hidden; });
 function freshCheck() {
   let seen = null; try { seen = localStorage.getItem(K_SEEN); } catch (e) { return; }
   const r = freshPick(S.all || [], seen, Date.now());

@@ -2,7 +2,7 @@
 .crcard{gap:22px 24px}
 .crcard .chips{margin:2px 0 10px}
 .crnow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:6px}
-.crbig{font:italic 800 clamp(34px,8vw,46px)/1 var(--font-num);letter-spacing:-.01em}
+.crbig{font:700 clamp(34px,8vw,46px)/1 var(--font-num);letter-spacing:-.01em}
 .crsub{color:var(--muted);font-size:13.5px}
 /* variations : cellules séparées par des filets, pas de boîtes */
 .crvars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:8px 0 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}

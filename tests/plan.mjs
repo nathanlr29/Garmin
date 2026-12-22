@@ -22,7 +22,7 @@ function load({ hash = "", acts = [], course = null, extra = {}, fresh = false }
   class FD extends Date { constructor(...a) { a.length ? super(...a) : super(clock.t); } static now() { return clock.t; } }
   const win = { Recup: { data: { profile: { ftp: 250 } }, days: [] } };
   const ctx = { window: win, Recup: win.Recup, S: { all: acts }, RIDE_TYPES: RIDE, Date: FD, setTimeout() {}, clearTimeout() {}, innerWidth: 1280, addEventListener() {}, dispatchEvent() {}, HashChangeEvent: class {},
-    localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => { store.set(k, String(v)); }, removeItem: k => { store.delete(k); } },
+    localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => { store.set(k, String(v)); }, removeItem: k => { store.delete(k); }, key: i => [...store.keys()][i] ?? null, get length() { return store.size; } },
     document: { addEventListener() {}, getElementById: () => null, createElement: () => ({ style: {}, remove() {} }), body: { appendChild() {} } },
     location: { hash, origin: "https://exemple.test", pathname: "/" }, history: { replaceState: (a, b, u) => calls.replace.push(u) },
     Nav: { curTab: () => "velo" }, atob, btoa, isIndoor: a => a.t === "VirtualRide" || a.tr === 1, nf: n => String(n), esc: s => String(s), ...extra };
@@ -373,8 +373,8 @@ const near = (x, y, e, m) => assert.ok(Math.abs(x - y) <= e, `${m} : ${x} ≠ ${
 }
 // ---- 3.6 types : couleurs propres, durs, charge, allures
 {
-  const R6 = ["rfoot", "rstrides", "rlong", "rtempo", "rthr", "rvo2"], bikeCol = new Set(Object.values(TY).filter(t => !t.sport).map(t => t.c));
-  R6.forEach(t => { assert.equal(TY[t].sport, "run"); assert.ok(!bikeCol.has(TY[t].c), `couleur propre : ${t}`); assert.equal(P.isKey(t), false, "jamais une séance clé vélo"); });
+  const R6 = ["rfoot", "rstrides", "rlong", "rtempo", "rthr", "rvo2"], zone = /^var\(--z[1-7]\)$/;   // la couleur dit l'intensité, la même échelle à vélo et à pied
+  R6.forEach(t => { assert.equal(TY[t].sport, "run"); assert.match(TY[t].c, zone, `couleur de zone : ${t}`); assert.equal(P.isKey(t), false, "jamais une séance clé vélo"); });
   assert.deepEqual(R6.filter(t => TY[t].hard), ["rthr", "rvo2"]);
   const thr = 240, W = Object.fromEntries(R6.map(t => [t, RUN.build(t, 60, thr)]));
   R6.forEach(t => { assert.equal(W[t].tss, Math.round(RUN.RUN_IF[t] ** 2 * 100), `charge de ${t} = h × IF² × 100`); assert.ok(W[t].title && W[t].goal && W[t].km > 5); assert.ok(W[t].steps.reduce((a, s) => a + s.d, 0) <= 3601); });
@@ -940,4 +940,24 @@ console.log("ok plan (course) : modes, volumes, plafonds, placement, liens valid
   { const h = H(); h.Plan._skip(MK, true); const W = eff(h); assert.equal(W.runPlan.key, null); assert.ok(W.runPlan.skipped);
     assert.ok(!sug(W).some(it => it.run.key)); }
   console.log(`ok plan (courses proposées) : palier, forme du matin, lendemain de grosse journée, ${n} sorties vérifiées, pas ce jour-là, séances faites, séance passée`);
+}
+
+// ---- 12. menu d'une séance sur l'accueil (Plan.act, refonte du 22/12/2026) : chaque action change ce qu'elle dit, et s'annule à l'identique
+{
+  const h = load({ acts: fakeActs() }), P = h.Plan, A = P.act; h.clock.t = new Date(2026, 10, 3, 9, 0, 0).getTime(); h.store.set("planSince", JSON.stringify("2026-10-05"));
+  const W = () => P.week(0), keys = () => JSON.stringify([...h.store].filter(([k]) => /^(planOv|planUndo|keySkip|palLog|keyLog|planFtp$)/.test(k) && h.store.get(k) !== "{}").sort());
+  const pic = () => JSON.stringify([0, 1].map(n => P.week(n).items.map(it => [it.bike && [it.bike.t, it.bike.dur, it.bike.place, it.bike.st, it.bike.w.k], it.run && [it.run.t, it.run.dur, it.run.st], it.muscu && [it.muscu.s, it.muscu.st]])));
+  const k0 = keys(), p0 = pic(), back = (u, n) => { assert.notEqual(pic(), p0, `${n} : quelque chose change`); u(); assert.equal(pic(), p0, `${n} : annulé à l'identique`); assert.equal(keys(), k0, `${n} : aucune trace`); };
+  const I = W().items, on = I.filter(it => it.day > W().td && it.bike && it.bike.st === "plan"), a = on[0], b = on[1], D = it => ymd(it.date), free = I.find(it => it.day > W().td && !it.bike);
+  assert.ok(a && b, "deux séances vélo à venir");
+  back(A.drop(D(a), "bike"), "passer");
+  { const u = A.change(D(a), "bike", { dur: 90 }); assert.equal(P.item(D(a)).bike.dur, 90); back(u, "durée"); }
+  { const u = A.change(D(a), "bike", { t: "ss" }); assert.equal(P.item(D(a)).bike.t, "ss"); back(u, "type"); }
+  { const [ta, tb] = [a.bike.t, b.bike.t], u = A.move(D(a), "bike", D(b)); assert.equal(P.item(D(b)).bike.t, ta); assert.equal(P.item(D(a)).bike.t, tb, "échange"); if (ta !== tb || a.bike.dur !== b.bike.dur) back(u, "échange"); else u(); }
+  if (free) { const u = A.move(D(a), "bike", D(free)); assert.equal(P.item(D(free)).bike.t, a.bike.t); assert.ok(!P.item(D(a)).bike); const v = A.drop(D(free), "bike"); assert.ok(!P.item(D(free)).bike, "séance ajoutée retirée"); v(); back(u, "report sur un jour libre");
+    const w = A.add(D(free), "bike"); assert.equal(P.item(D(free)).bike.dur, 60); back(w, "ajout"); }
+  { const u = A.add(D(a), "run", { dur: 42 }); assert.equal(P.item(D(a)).run.dur, 40, "durée au multiple de 5"); const m = A.move(D(a), "run", D(b)); assert.equal(P.item(D(b)).run.t, "rfoot"); m(); back(u, "course ajoutée"); }
+  { const m = I.find(it => it.day > W().td && it.muscu); if (m) { const o = m.muscu.s === "push" ? "upper" : "push", u = A.change(D(m), "muscu", { t: o }); assert.equal(P.item(D(m)).muscu.s, o); back(u, "muscu"); back(A.drop(D(m), "muscu"), "muscu passée"); } }
+  { const u = A.ftp(241); assert.equal(P.ftp(), 241); u(); assert.equal(keys(), k0); }
+  console.log("ok plan (menu d'une séance) : passer, durée, type, lieu, échange, report, ajout, muscu, FTP, chacun annulable");
 }

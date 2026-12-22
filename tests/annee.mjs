@@ -7,7 +7,7 @@ const read = f => readFileSync(new URL(f, import.meta.url), "utf8"), json = f =>
 const RIDE = new Set(["Ride", "VirtualRide", "GravelRide", "MountainBikeRide", "EBikeRide", "EMountainBikeRide", "Velomobile", "Handcycle"]);
 const NOW = new Date(2026, 11, 21, 23), local = s => new Date(s);
 const acts = json("../data/activities.json").map(a => ({ ...a, km: a.m / 1000, dt: local(a.d) })).filter(a => a.dt <= NOW), rec = json("../data/recovery.json"), tracks = json("../data/tracks.json");
-const win = { Recup: { data: rec }, BW_COAST: read("../splash.js").match(/const COAST = "([^"]+)"/)[1] };
+const win = { Recup: { data: rec }, BW_COAST: read("../recap.js").match(/BW_COAST = "([^"]+)"/)[1] };
 const ctx = { window: win, S: { all: acts, traces: {} }, RIDE_TYPES: RIDE, localStorage: { getItem: () => null, setItem() {} }, document: { addEventListener() {}, getElementById: () => null }, addEventListener() {}, nf: String, Intl, console };
 vm.createContext(ctx); for (const f of ["../charge.js", "../recap.js", "../annee.js"]) vm.runInContext(read(f), ctx);
 const X = win.Annee._, near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m} : ${a} ≠ ${b}`);

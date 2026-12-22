@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Breizh Watts</title>
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ececeb">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Breizh Watts">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<script>/* thème choisi dans les Réglages (nav.js), posé avant le premier affichage */try{var th=localStorage.getItem("theme");if(th==="light"||th==="dark")document.documentElement.dataset.theme=th}catch(e){}</script>
+<script>/* apparence choisie dans les Réglages (nav.js), posée avant le premier affichage */(function(){var a="jour";try{a=localStorage.getItem("apparence")||a}catch(e){}if(a==="auto")a=matchMedia("(prefers-color-scheme:dark)").matches?"noir":"jour";var h=document.documentElement;h.dataset.ap=a;h.dataset.theme=a==="jour"?"light":"dark";if(/^#(activites|velo|recup|plan|sortie)$/.test(location.hash))h.classList.add("outil")})()</script>
+<script src="tactile.js"></script>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="recup.css">
 <link rel="stylesheet" href="plan.css">
@@ -23,27 +23,17 @@
 <link rel="stylesheet" href="synthese.css">
 <link rel="stylesheet" href="zones.css">
 <link rel="stylesheet" href="perf.css">
-<link rel="stylesheet" href="splash.css">
 <link rel="stylesheet" href="recap.css">
 <link rel="stylesheet" href="annee.css">
 <link rel="stylesheet" href="roads.css">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,500&family=Barlow+Condensed:ital,wght@0,600;0,700;1,700;1,800&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
-
-<script>
-/* iOS ignore user-scalable=no : on bloque le pincement de la page (les cartes Leaflet gardent le leur) */
-document.addEventListener("gesturestart",e=>{if(!e.target.closest?.(".leaflet-container"))e.preventDefault()},{passive:false});
-</script>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="appbar">
-  <div class="appbar-in">
-    <a class="brand" href="#synthese" aria-label="Breizh Watts : accueil"><img src="icon-180.png" alt="" width="28" height="28"><span>Breizh Watts</span></a>
-  </div>
-</header>
-<script src="splash.js"></script>
+<!-- accueil : Aujourd'hui, Semaine, Progrès, entraîneur, réglages (app.js) -->
+<div id="bw"></div>
+<!-- outils : le détail complet, ouvert par-dessus l'accueil (nav.js) -->
 <div class="wrap">
+  <button type="button" id="navBack" class="navback" aria-label="Retour"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.500 6l-6 6 6 6"/></svg></button>
   <div class="pagehead">
     <div class="pagetitle"><h1 id="title">Breizh Watts</h1><div class="updated" id="updated">Chargement…</div></div>
     <div class="controls">
@@ -52,7 +42,6 @@ document.addEventListener("gesturestart",e=>{if(!e.target.closest?.(".leaflet-co
     </div>
   </div>
   <main id="app"></main>
-  <footer>Données Garmin Connect</footer>
 </div>
 <div id="recProbe" hidden></div>
 <div class="tip" id="tip"></div>
@@ -77,7 +66,7 @@ const MONTHS_FULL = ["janvier","février","mars","avril","mai","juin","juillet",
 const DAYS = ["Lun","Mar","Mer","Jeu","Ven","Sam","Dim"];
 const DAYS_FULL = ["lundi","mardi","mercredi","jeudi","vendredi","samedi","dimanche"];
 const nf = (n,d=0)=>new Intl.NumberFormat("fr-FR",{maximumFractionDigits:d,minimumFractionDigits:d}).format(n);
-const S = {all:[], traces:{}, meta:{}, cfg:{}, year:null, sport:"bike", factSeed:0};
+const S = {all:[], traces:{}, meta:{}, cfg:{}, year:null, sport:"all"};
 const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
 function isIndoor(a){return a.t==="VirtualRide" || a.tr===1}
@@ -93,7 +82,6 @@ const runMode=()=>S.sport==="run";
 function paceTxt(sec){if(!isFinite(sec)||sec<=0)return "–";let m=Math.floor(sec/60),s=Math.round(sec%60);if(s===60){m++;s=0}return m+":"+String(s).padStart(2,"0")}
 function timeTxt(sec){sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return h?`${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`:`${m}:${String(s).padStart(2,"0")}`}
 const actPace=a=>a.km>0&&a.mt>0?a.mt/a.km:null;   // s/km en mouvement
-const goalKm=()=>+(runMode()?S.cfg.objectif_km_course:S.cfg.objectif_km)||0;   // objectif_km_course vide ou 0 : pas de barre
 
 // ------------------------------------------------------------------ Data loading
 async function getJSON(url,fallback){
@@ -113,7 +101,7 @@ async function load(){
   S.years=years;
   if(S.year==null){S.year=+(store.get("year"))||now; if(!years.includes(S.year)) S.year=now}
   S.sport=store.get("sport")||S.sport;
-  render();
+  if(Nav.curTab()==="activites") render();
   document.dispatchEvent(new Event("velo:loaded"));
 }
 
@@ -121,73 +109,28 @@ async function load(){
 function filt(year){const sp=SPORTS.find(s=>s.id===S.sport)||SPORTS[0];return S.all.filter(a=>sp.f(a)&&(year==null||a.dt.getFullYear()===year))}
 function sum(arr,f){let s=0;for(const a of arr)s+=f(a);return s}
 function maxBy(arr,f){let b=null,bv=-Infinity;for(const a of arr){const v=f(a);if(v>bv){bv=v;b=a}}return b}
-function cumByDay(acts,year){
-  const n=daysInYear(year),d=new Array(n).fill(0);
-  for(const a of acts) d[dayOfYear(a.dt)]+=a.km;
-  const c=[];let s=0;for(let i=0;i<n;i++){s+=d[i];c.push(s)}
-  return {daily:d,cum:c};
-}
 function weekKey(dt){const t=new Date(dt.getFullYear(),dt.getMonth(),dt.getDate()-wd(dt));return t.getTime()}
 
 // ------------------------------------------------------------------ Render
 function render(){
-  document.title=S.cfg.titre||"Breizh Watts";   // le titre de la page (h1) est posé par Nav
   renderUpdated(); renderChips();
   const app=document.getElementById("app");
   if(!S.all.length){
     app.innerHTML=`<div class="card empty"><b>Pas encore de données</b>Lance le workflow « Mise à jour Garmin » dans l'onglet Actions de ton dépôt GitHub, puis reviens ici dans une minute.</div>`;
     return;
   }
-  const Y=S.year, now=new Date(), isCur=Y===now.getFullYear();
-  const acts=filt(Y), prev=filt(Y-1);
-  const todayIdx=isCur?dayOfYear(now):daysInYear(Y)-1;
-  const cur=cumByDay(acts,Y), pv=cumByDay(prev,Y-1);
-  const km=cur.cum[cur.cum.length-1];
-  const prevSameDate=pv.cum[Math.min(todayIdx,pv.cum.length-1)]||0;
-
+  const Y=S.year, acts=filt(Y);
   app.innerHTML=`
   <div class="grid">
-    <section class="card hud hero span12" id="hero"></section>
-    <section class="span12"><div class="tiles" id="tiles"></div></section>
-    <section class="card span12"><h2>Dernières sorties <small>un toucher ouvre le bilan</small></h2><div class="rides" id="rides"></div></section>${runMode()?`
+    <section class="card span8"><h2>${Y===new Date().getFullYear()?"Dernières séances":"Séances de "+Y} <small>${nf(acts.length)} en ${Y}</small></h2><div class="rides" id="rides"></div></section>
+    <section class="card span4"><h2>Records ${Y}</h2><div class="records" id="records"></div></section>${runMode()?`
     <section class="card span12 progc" id="progCourse"><h2>Progression course <small>chronos, efficacité, allure seuil, reprise</small></h2><div id="progCourseBody"></div></section>`:""}
-    <section class="card span8"><h2>Kilomètres cumulés</h2><div id="cum"></div></section>
-    <section class="card span4"><h2>Records ${Y}</h2><div class="records" id="records"></div></section>
     ${window.Roads?Roads.html(S.sport):""}
-    <h3 class="grouph">Pour le plaisir des chiffres <small>touche un titre pour déplier</small></h3>
-    <section class="card span6" data-fold="aMonths"><h2>Par mois <span class="legend"><span><i style="background:var(--accent)"></i>${Y}</span><span><i style="background:var(--ghost)"></i>${Y-1}</span></span></h2><p class="fold-keep afk" id="monthsAns"></p><div id="months"></div></section>
-    <section class="card span6" data-fold="aHabits"><h2>Habitudes</h2><p class="fold-keep afk" id="habitsAns"></p><div id="habits"></div></section>
-    <section class="card span12" data-fold="aHeat"><h2>Calendrier ${Y} <small id="heatInfo"></small></h2><div class="heatwrap" id="heatwrap"><div id="heat"></div></div>
-      <div class="heatlegend">moins <span style="background:var(--h0)"></span><span style="background:var(--h1)"></span><span style="background:var(--h2)"></span><span style="background:var(--h3)"></span><span style="background:var(--h4)"></span><span style="background:var(--h5)"></span> plus</div></section>
-    <section class="card span12" data-fold="aFacts"><h2>Le saviez-tu ? <button class="btn" id="shuffle">Autres anecdotes</button></h2><div class="facts" id="facts"></div></section>
-    <section class="card span12" data-fold="aYears"><h2>Toutes les années</h2><p class="fold-keep afk" id="yearsAns"></p><div id="years-table"></div></section>
   </div>`;
-
-  renderHero(acts,km,prevSameDate,isCur,todayIdx,Y,prev);
-  renderTiles(acts,Y);
-  renderCum(cur.cum,pv.cum,todayIdx,isCur,Y);
+  renderRides(acts);
   renderRecords(acts);
-  renderFacts(acts,Y,isCur,todayIdx);
-  renderMonths(acts,prev,Y);
-  renderHabits(acts);
-  renderHeat(cur.daily,Y,isCur,todayIdx,acts);
-  renderRides();
-  renderYears();
-  renderFoldAnswers(acts,Y);
   window.Roads?.mount(S.all,S.sport);   // carte des routes parcourues : chargée quand elle approche de l'écran
-  if(runMode()) window.Course?.render(document.getElementById("progCourseBody"));   // le graissage de chaîne est dans l'onglet Sortie
-  document.getElementById("shuffle").onclick=()=>{S.factSeed++;renderFacts(acts,Y,isCur,todayIdx)};
-}
-
-// une phrase sous le titre des cartes repliées (« Pour le plaisir des chiffres ») : ce qu'on y lit en premier
-function renderFoldAnswers(acts,Y){
-  const run=runMode(), u=run?"km à pied":"km", by=(f,n)=>{const v=new Array(n).fill(0);for(const a of acts)v[f(a)]+=a.km;return v};
-  const m=by(a=>a.dt.getMonth(),12), mi=m.indexOf(Math.max(...m)), d=by(a=>wd(a.dt),7), di=d.indexOf(Math.max(...d)), tot=sum(acts,a=>a.km);
-  const set=(id,t)=>{const el=document.getElementById(id);if(el)el.innerHTML=t};
-  set("monthsAns",tot?`Ton plus gros mois : <b>${MONTHS_FULL[mi]}</b>, ${nf(m[mi])} ${u}.`:"Rien cette année pour l'instant.");
-  set("habitsAns",tot?`Ton jour préféré : <b>le ${DAYS_FULL[di]}</b>, ${nf(d[di]/tot*100)} % des ${u}.`:"");
-  const ys=S.years.map(y=>[y,sum(S.all.filter(a=>(SPORTS.find(s=>s.id===S.sport)||SPORTS[0]).f(a)&&a.dt.getFullYear()===y),a=>a.km)]).filter(x=>x[1]>0);
-  set("yearsAns",ys.length?ys.map(([y,k])=>`${y} : <b>${nf(k)}</b> ${u}`).join(" · "):"");
+  if(runMode()) window.Course?.render(document.getElementById("progCourseBody"));
 }
 
 function renderUpdated(){
@@ -215,101 +158,9 @@ function renderChips(){
   y.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
 }
 
-function countUp(el,to,dur=1100){
-  const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if(reduce||to<1){el.textContent=nf(to);return}
-  const t0=performance.now();
-  const step=t=>{const p=Math.min(1,(t-t0)/dur),e=1-Math.pow(1-p,4);el.textContent=nf(to*e);if(p<1)requestAnimationFrame(step)};
-  requestAnimationFrame(step);
-}
-
-// année suivie en partie seulement (l'historique Garmin commence en cours d'année) : on le dit à côté de la comparaison
-function since(y){
-  const f=S.all.reduce((m,a)=>a.dt<m?a.dt:m,new Date(8.64e15));
-  return f.getFullYear()===y&&f>new Date(y,0,15)?` (suivi depuis le ${f.toLocaleDateString("fr-FR",{day:"numeric",month:"long"})})`:"";
-}
-function renderHero(acts,km,prevSame,isCur,todayIdx,Y,prev){
-  const goal=goalKm();
-  const n=daysInYear(Y), elapsed=todayIdx+1;
-  const proj=isCur?km/elapsed*n:km;
-  const diff=km-prevSame;
-  const prevTotal=sum(prev,a=>a.km);
-  let goalHtml="";
-  if(goal>0 && S.sport!=="all"){
-    const pct=Math.min(100,km/goal*100);
-    const left=Math.max(0,goal-km), weeksLeft=Math.max(1,(n-elapsed)/7);
-    let note;
-    if(km>=goal) note=`<b>Objectif atteint</b> : ${nf(km-goal)} km de bonus.`;
-    else if(isCur) note=`Encore <b>${nf(left/weeksLeft)} km par semaine</b> pour boucler les ${nf(goal)} km.`;
-    else note=`Objectif manqué de <b>${nf(left)} km</b>.`;
-    goalHtml=`<div class="goal">
-      <div class="goalrow"><span>Objectif ${Y} : <b>${nf(goal)} km</b></span><span><b>${nf(pct)} %</b></span></div>
-      <div class="goalbar"><div class="fill" style="width:0"></div>${isCur?`<div class="tick" style="left:${(elapsed/n*100).toFixed(2)}%" title="Rythme attendu aujourd'hui"></div>`:""}</div>
-      <div class="goalnote">${note}</div>
-      ${isCur?`<div class="goalrow"><span>Projection au 31 déc.</span><b>${nf(proj)} km</b></div>`:""}
-    </div>`;
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{const f=document.querySelector(".goalbar .fill");if(f)f.style.width=pct+"%"}));
-  } else if(isCur){
-    goalHtml=`<div class="goal"><div class="goalrow"><span>Projection au 31 décembre</span><b>${nf(proj)} km</b></div>
-      <div class="goalrow"><span>${Y-1} au total</span><b>${nf(prevTotal)} km</b></div></div>`;
-  }
-  const label=S.sport==="in"?"sur home trainer":S.sport==="out"?"en extérieur":S.sport==="all"?"toutes activités":S.sport==="run"?"en course à pied":"à vélo";
-  document.getElementById("hero").innerHTML=`
-    <div>
-      <div class="kick">${label[0].toUpperCase()+label.slice(1)} en ${Y}${isCur?`, au ${new Date().toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}`:""}</div>
-      <div class="big"><span id="bigkm">0</span><span class="unit">km</span></div>
-      ${prev.length?`<div class="delta${diff<0?" down":""}"><b>${diff>=0?"↑ +":"↓ −"}${nf(Math.abs(diff))} km</b> par rapport à ${Y-1}${isCur?" à la même date":""}${since(Y-1)}</div>`:""}
-    </div>${goalHtml}`;
-  countUp(document.getElementById("bigkm"),km);
-  const last=[...acts].reverse().find(a=>!(runMode()?isRunIndoor(a):isIndoor(a))&&(S.traces[a.id]||[]).length>=10);   // filigrane : ta dernière sortie dehors
-  if(last) document.getElementById("hero").insertAdjacentHTML("afterbegin",`<div class="herotrace" aria-hidden="true">${traceSvg(S.traces[last.id])}</div>`);
-}
-
-function renderTilesRun(acts){
-  const n=acts.length, mt=sum(acts,a=>a.mt), el=sum(acts,a=>a.el), km=sum(acts,a=>a.km);
-  const outdoor=acts.filter(a=>!isRunIndoor(a)&&actPace(a));
-  const pace=outdoor.length?sum(outdoor,a=>a.mt)/Math.max(1,sum(outdoor,a=>a.km)):null;
-  const longest=maxBy(acts,a=>a.km), ge10=acts.filter(a=>a.km>=10).length, ge21=acts.filter(a=>a.km>=21.1).length;
-  const hrActs=acts.filter(a=>a.hr>0), hrAvg=sum(hrActs,a=>a.hr*a.mt)/Math.max(1,sum(hrActs,a=>a.mt));
-  const tss=window.Charge?sum(acts,a=>Charge.tssOf(a)):0;
-  const tiles=[
-    ["Sorties",nf(n),"",`${nf(km/Math.max(1,n),1)} km en moyenne`],
-    ["Temps de course",nf(Math.floor(mt/3600)),"h",`${nf(mt/3600/Math.max(1,n),1)} h par sortie`],
-    ["Dénivelé",nf(el),"m",`${nf(el/Math.max(1,km)*10,1)} m/10 km`],
-    ["Allure moyenne",pace?paceTxt(pace):"–","/km","sorties dehors"],
-    ["Plus longue sortie",longest?nf(longest.km,1):"–","km",longest?fmtDate(longest.dt):""],
-    ["Sorties ≥ 10 km",nf(ge10),"",`${nf(ge21)} de plus de 21 km`],
-    ["FC moyenne",hrActs.length?nf(hrAvg):"–","bpm","sorties avec capteur"],
-    ["Charge (rTSS)",nf(tss),"",`${nf(tss/Math.max(1,n))} par sortie`],
-  ];
-  document.getElementById("tiles").innerHTML=tiles.map(t=>`<div class="tile"><div class="l">${t[0]}</div><div class="v">${t[1]}<small>${t[2]}</small></div><div class="s">${esc(t[3])||"&nbsp;"}</div></div>`).join("");
-}
-function renderTiles(acts,Y){
-  if(runMode()) return renderTilesRun(acts);
-  const n=acts.length, mt=sum(acts,a=>a.mt), el=sum(acts,a=>a.el), km=sum(acts,a=>a.km);
-  const outdoor=acts.filter(a=>!isIndoor(a));
-  const v=sum(outdoor,a=>a.km)/Math.max(1,sum(outdoor,a=>a.mt))*3600;
-  const longest=maxBy(acts,a=>a.km);
-  const big=acts.filter(a=>a.km>=200).length, cent=acts.filter(a=>a.km>=100).length;
-  const cal=sum(acts,a=>a.cal||0), kcal=cal>0?cal:km*28;
-  const hrActs=acts.filter(a=>a.hr>0), hrAvg=sum(hrActs,a=>a.hr*a.mt)/Math.max(1,sum(hrActs,a=>a.mt));
-  const tl=sum(acts,a=>a.tl||0);
-  const tiles=[
-    ["Sorties",nf(n),"",`${nf(km/Math.max(1,n),1)} km en moyenne`],
-    ["Temps en selle",nf(Math.floor(mt/3600)),"h",`${nf(mt/3600/Math.max(1,n),1)} h par sortie`],
-    ["Dénivelé",nf(el),"m",`${nf(el/Math.max(1,km)*10,1)} m/10 km`],
-    ["Vitesse moyenne",outdoor.length?nf(v,1):"–","km/h","sorties extérieures"],
-    ["Plus longue sortie",longest?nf(longest.km,0):"–","km",longest?fmtDate(longest.dt):""],
-    [big?"Sorties ≥ 200 km":"Sorties ≥ 100 km",nf(big||cent),"",big?`${nf(cent)} de plus de 100 km`:""],
-    ["Calories",nf(kcal),"kcal",cal>0?"mesurées par Garmin":"estimation"],
-    tl>0?["Charge d'entraînement",nf(tl),"",`${nf(tl/Math.max(1,n))} par sortie`]:["FC moyenne",hrActs.length?nf(hrAvg):"–","bpm","sorties avec capteur"],
-  ];
-  document.getElementById("tiles").innerHTML=tiles.map(t=>`<div class="tile"><div class="l">${t[0]}</div><div class="v">${t[1]}<small>${t[2]}</small></div><div class="s">${esc(t[3])||"&nbsp;"}</div></div>`).join("");
-}
-
 // ---- Tooltip
 const tip=document.getElementById("tip");
-function showTip(e,html){tip.innerHTML=html;tip.style.opacity=1;const x=Math.min(innerWidth-tip.offsetWidth-8,Math.max(8,e.clientX-tip.offsetWidth/2));tip.style.left=x+"px";tip.style.top=(e.clientY-tip.offsetHeight-12)+"px"}
+function showTip(e,html){tip.innerHTML=html;tip.style.opacity=1;const x=Math.min(innerWidth-tip.offsetWidth-8,Math.max(8,e.clientX-tip.offsetWidth/2));tip.style.left=x+"px";tip.style.top=Math.max(8,e.clientY-tip.offsetHeight-(e.pointerType==="mouse"?12:48))+"px"}
 function hideTip(){tip.style.opacity=0}
 function actUrl(a){return `https://connect.garmin.com/modern/activity/${a.id}`}
 const pop=document.getElementById("pop");
@@ -320,102 +171,7 @@ document.addEventListener("scroll",hidePop,{passive:true});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")hidePop()});
 document.addEventListener("scroll",hideTip,{passive:true});
 
-function renderCum(cur,prev,todayIdx,isCur,Y){
-  const box=document.getElementById("cum");
-  const W=Math.max(300,box.clientWidth), H=Math.round(Math.min(400,Math.max(210,W*.56)));
-  const m={l:44,r:12,t:14,b:24}, iw=W-m.l-m.r, ih=H-m.t-m.b;
-  const goal=goalKm();
-  const showGoal=goal>0&&S.sport!=="all";
-  const curEnd=isCur?todayIdx:cur.length-1;
-  const maxY=Math.max(cur[curEnd]||0,prev[prev.length-1]||0,showGoal?goal:0,10)*1.06;
-  const x=i=>m.l+i/365*iw, y=v=>m.t+ih-v/maxY*ih;
-  const path=(arr,end)=>{let d="";const st=Math.max(1,Math.floor(arr.length/240));for(let i=0;i<=end;i+=st)d+=(i?"L":"M")+x(i).toFixed(1)+","+y(arr[i]).toFixed(1);d+="L"+x(end).toFixed(1)+","+y(arr[end]).toFixed(1);return d};
-  const ticks=niceTicks(maxY,4);
-  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Kilomètres cumulés">
-  <g class="axis">${ticks.map(t=>`<line class="gridline" x1="${m.l}" x2="${W-m.r}" y1="${y(t)}" y2="${y(t)}"/><text x="${m.l-8}" y="${y(t)+4}" text-anchor="end">${nf(t)}</text>`).join("")}
-  ${MONTHS.map((mo,i)=>{const di=dayOfYear(new Date(Y,i,1));return W<520&&i%2?"":`<text x="${x(di)+2}" y="${H-6}">${mo}</text>`}).join("")}</g>`;
-  if(showGoal) s+=`<line x1="${x(0)}" y1="${y(0)}" x2="${x(365)}" y2="${y(goal)}" stroke="var(--muted)" stroke-dasharray="4 5" stroke-width="1.2"/>`;
-  if(prev.length) s+=`<path d="${path(prev,prev.length-1)}" fill="none" stroke="var(--ghost)" stroke-width="2" stroke-linejoin="round"/>`;
-  const cp=path(cur,curEnd);
-  s+=`<path d="${cp}L${x(curEnd)},${y(0)}L${x(0)},${y(0)}Z" fill="var(--accent)" fill-opacity=".09"/><path d="${cp}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
-  s+=`<circle cx="${x(curEnd)}" cy="${y(cur[curEnd])}" r="5" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>`;
-  if(prev.length) s+=`<text x="${W-m.r}" y="${y(prev[prev.length-1])-7}" text-anchor="end" font-size="12" font-weight="600" fill="var(--muted)">${Y-1} : ${nf(prev[prev.length-1])} km${since(Y-1)}</text>`;
-  if(showGoal) s+=`<text x="${W-m.r}" y="${y(goal)-7}" text-anchor="end" font-size="12" font-weight="600" fill="var(--muted)">objectif ${nf(goal)} km</text>`;
-  const lx=x(curEnd), anchor=lx>W-140?"end":"start";
-  s+=`<text x="${lx+(anchor==="end"?-9:9)}" y="${y(cur[curEnd])-9}" text-anchor="${anchor}" font-weight="700" font-size="15" font-style="italic" font-family="Barlow Condensed,Barlow,sans-serif" fill="var(--ink)">${Y} : ${nf(cur[curEnd])} km</text>`;
-  s+=`<line id="cumCursor" y1="${m.t}" y2="${m.t+ih}" stroke="var(--muted)" stroke-width="1" opacity="0"/><rect x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent" id="cumHit"/></svg>`;
-  box.innerHTML=s;
-  const hit=document.getElementById("cumHit"), cursor=document.getElementById("cumCursor"), svg=box.querySelector("svg");
-  const move=e=>{const r=svg.getBoundingClientRect();const px=(e.clientX-r.left)*W/r.width;const i=Math.max(0,Math.min(364,Math.round((px-m.l)/iw*365)));
-    cursor.setAttribute("x1",x(i));cursor.setAttribute("x2",x(i));cursor.setAttribute("opacity",.6);
-    const d=new Date(Y,0,1+i);const c=i<=curEnd?cur[i]:null,p=prev[Math.min(i,prev.length-1)];
-    showTip(e,`<b>${d.toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}</b><br>${c!=null?`${Y} : ${nf(c)} km<br>`:""}${prev.length?`${Y-1} : ${nf(p)} km`:""}`)};
-  hit.addEventListener("pointermove",move);hit.addEventListener("pointerdown",move);
-  hit.addEventListener("pointerleave",()=>{hideTip();cursor.setAttribute("opacity",0)});
-}
 function niceTicks(max,n){const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p,st=(f<1.5?1:f<3?2:f<7?5:10)*p;const t=[];for(let v=0;v<=max;v+=st)t.push(v);return t}
-
-function renderMonths(acts,prev,Y){
-  const box=document.getElementById("months");
-  const a=new Array(12).fill(0),b=new Array(12).fill(0);
-  acts.forEach(x=>a[x.dt.getMonth()]+=x.km);prev.forEach(x=>b[x.dt.getMonth()]+=x.km);
-  const W=Math.max(300,box.clientWidth),H=Math.round(Math.min(260,Math.max(190,W*.48))),m={l:6,r:6,t:22,b:22},iw=W-m.l-m.r,ih=H-m.t-m.b;
-  const max=Math.max(...a,...b,1),gw=iw/12,bw=Math.min(34,gw*.62);
-  const best=a.indexOf(Math.max(...a));
-  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Kilomètres par mois"><g class="axis">`;
-  for(let i=0;i<12;i++){
-    const cx=m.l+gw*i+gw/2, hb=b[i]/max*ih, ha=a[i]/max*ih;
-    s+=`<rect x="${cx-bw/2-3}" y="${m.t+ih-hb}" width="${bw+6}" height="${hb}" rx="2" fill="var(--ghost)" opacity=".4"/>`;
-    s+=`<rect x="${cx-bw/2}" y="${m.t+ih-ha}" width="${bw}" height="${Math.max(ha,a[i]?2:0)}" rx="2" fill="var(--accent)" ${i===best?"":'fill-opacity=".55"'} data-i="${i}" class="mb"/>`;
-    if(a[i]&&(bw>=22||i===best)) s+=`<text x="${cx}" y="${m.t+ih-ha-6}" text-anchor="middle" font-weight="${i===best?700:500}" fill="var(--${i===best?"ink":"muted"})">${a[i]>=1000?nf(a[i]/1000,1)+"k":nf(a[i])}</text>`;
-    s+=`<text x="${cx}" y="${H-5}" text-anchor="middle">${W<480?MONTHS[i][0].toUpperCase():MONTHS[i].replace(".","")}</text>`;
-  }
-  box.innerHTML=s+"</g></svg>";
-  box.querySelectorAll(".mb").forEach(r=>{const i=+r.dataset.i;const h=e=>showTip(e,`<b>${MONTHS_FULL[i]}</b><br>${Y} : ${nf(a[i])} km<br>${Y-1} : ${nf(b[i])} km`);r.addEventListener("pointermove",h);r.addEventListener("pointerdown",h);r.addEventListener("pointerleave",hideTip)});
-}
-
-function renderHabits(acts){
-  const box=document.getElementById("habits");
-  if(!acts.length){box.innerHTML=`<div class="empty">Aucune sortie</div>`;return}
-  const d=new Array(7).fill(0);acts.forEach(a=>d[wd(a.dt)]+=a.km);const mx=Math.max(...d,1);
-  const rm=runMode(), ind=acts.filter(rm?isRunIndoor:isIndoor),indKm=sum(ind,a=>a.km),tot=sum(acts,a=>a.km);
-  const hrs=[0,0,0,0];acts.forEach(a=>{const h=a.dt.getHours();hrs[h<9?0:h<13?1:h<18?2:3]++});
-  const hl=["avant 9 h","9 h–13 h","13 h–18 h","après 18 h"];const hi=hrs.indexOf(Math.max(...hrs));
-  box.innerHTML=d.map((v,i)=>`<div class="hbar"><span>${DAYS[i]}</span><div class="tr"><div style="width:${v/mx*100}%;${v===mx?"":"background:var(--ghost)"}"></div></div><span class="num">${nf(v)} km</span></div>`).join("")+
-   (rm&&!ind.length?"":`<div style="margin-top:14px;font-size:13px;color:var(--muted)">${rm?"Dehors / tapis":"Extérieur / home trainer"}</div>
-    <div class="split"><div style="width:${(1-indKm/Math.max(tot,1))*100}%"></div><div style="width:${indKm/Math.max(tot,1)*100}%"></div></div>
-    <div class="goalrow"><span><b>${nf(100-indKm/Math.max(tot,1)*100)} %</b> dehors</span><span><b>${nf(ind.length)}</b> séances ${rm?"sur tapis":"indoor"} · ${hfmt(sum(ind,a=>a.mt))}</span></div>`)+
-   `
-    <div class="goalrow" style="margin-top:10px"><span>Créneau favori</span><b>${hl[hi]} (${nf(hrs[hi]/acts.length*100)} %)</b></div>`;
-}
-
-function renderHeat(daily,Y,isCur,todayIdx,acts){
-  const box=document.getElementById("heat"),wrap=document.getElementById("heatwrap");
-  const jan1=new Date(Y,0,1),off=wd(jan1),n=daysInYear(Y),weeks=Math.ceil((n+off)/7);
-  const avail=wrap.clientWidth-30;const cs=Math.max(11,Math.min(18,Math.floor(avail/weeks)-2)),gap=cs>13?3:2,pitch=cs+gap;
-  const W=30+weeks*pitch,H=18+7*pitch;
-  const lv=runMode()?(v=>v<=0?0:v<5?1:v<10?2:v<15?3:v<21.1?4:5):(v=>v<=0?0:v<40?1:v<80?2:v<130?3:v<200?4:5);   // km par jour : seuils à pied
-  let s=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="width:${W}px" role="img" aria-label="Calendrier des sorties"><g class="axis">`;
-  [0,2,4].forEach(i=>s+=`<text x="0" y="${18+i*pitch+cs-2}">${DAYS[i]}</text>`);
-  for(let mo=0;mo<12;mo++){const di=dayOfYear(new Date(Y,mo,1));s+=`<text x="${30+Math.floor((di+off)/7)*pitch}" y="11">${MONTHS[mo]}</text>`}
-  s+="</g>";
-  for(let i=0;i<n;i++){const k=i+off,wx=Math.floor(k/7),dy=k%7;const fut=isCur&&i>todayIdx;
-    s+=`<rect x="${30+wx*pitch}" y="${18+dy*pitch}" width="${cs}" height="${cs}" rx="2" fill="var(--h${lv(daily[i])})" ${fut?'opacity=".35"':""} data-i="${i}" ${isCur&&i===todayIdx?'stroke="var(--ink)" stroke-width="1.5"':""}/>`}
-  box.innerHTML=s+"</svg>";
-  const active=daily.filter(v=>v>0).length;
-  document.getElementById("heatInfo").textContent=`${active} jours ${runMode()?"courus":"roulés"} sur ${isCur?todayIdx+1:n}`;
-  const byDay={};acts.forEach(a=>{const i=dayOfYear(a.dt);(byDay[i]=byDay[i]||[]).push(a)});
-  box.querySelector("svg").addEventListener("pointermove",e=>{const r=e.target.closest("rect[data-i]");if(!r)return hideTip();const i=+r.dataset.i,d=new Date(Y,0,1+i);
-    const L=byDay[i]||[];showTip(e,`<b>${d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})}</b><br>${L.length?L.map(a=>`${esc(a.n).slice(0,34)} · ${nf(a.km,1)} km`).join("<br>"):"Repos"}`)});
-  box.querySelector("svg").addEventListener("pointerleave",hideTip);
-  box.querySelectorAll("rect[data-i]").forEach(r=>{if(byDay[+r.dataset.i])r.classList.add("has")});
-  box.querySelector("svg").addEventListener("click",e=>{const r=e.target.closest("rect[data-i]");if(!r)return;const L=byDay[+r.dataset.i];if(!L)return;
-    hideTip();e.stopPropagation();
-    if(L.length===1){window.open(actUrl(L[0]),"_blank","noopener");return}
-    const d=new Date(Y,0,1+(+r.dataset.i));
-    showPop(e,`<b>${d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})}</b>`+L.map(a=>`<a href="${actUrl(a)}" target="_blank" rel="noopener"><span>${esc(a.n)}</span><span>${nf(a.km,1)} km ↗</span></a>`).join(""))});
-  if(isCur) wrap.scrollLeft=Math.max(0,30+Math.floor((todayIdx+off)/7)*pitch-wrap.clientWidth+60);
-}
 
 // Profil Garmin (profile.run…) : chargé à la demande par Recup, une seule tentative par chargement de page ; ses éventuels messages vont dans #recProbe (caché)
 function loadProfile(){if(window.Recup&&Recup.data)return Promise.resolve(true);if(!window.Recup)return Promise.resolve(false);return S.profP||(S.profP=Recup.ensure("recProbe",()=>{}).then(ok=>!!ok,()=>false))}
@@ -466,90 +222,6 @@ function renderRecords(acts){
   document.getElementById("records").innerHTML=r.join("")||`<div class="empty">Aucune sortie</div>`;
 }
 
-// ------------------------------------------------------------------ Anecdotes
-function streaks(acts){
-  const days=new Set(acts.map(a=>dayOfYear(a.dt)+a.dt.getFullYear()*1000));
-  const sorted=[...new Set(acts.map(a=>new Date(a.dt.getFullYear(),a.dt.getMonth(),a.dt.getDate()).getTime()))].sort((a,b)=>a-b);
-  let bestD=0,c=0,prev=null;for(const t of sorted){c=prev!=null&&Math.round((t-prev)/864e5)===1?c+1:1;bestD=Math.max(bestD,c);prev=t}
-  const wks=[...new Set(acts.map(a=>weekKey(a.dt)))].sort((a,b)=>a-b);
-  let bestW=0;c=0;prev=null;for(const t of wks){c=prev!=null&&Math.round((t-prev)/(7*864e5))===1?c+1:1;bestW=Math.max(bestW,c);prev=t}
-  return {bestD,bestW,days:days.size};
-}
-const CITIES=[["Saint-Malo",70],["Nantes",110],["Brest",245],["Paris",350],["Bordeaux",470],["Strasbourg",830],["Lyon",720],["Marseille",1000],["Nice",1150],["Barcelone",1250],["Amsterdam",900],["Berlin",1400],["Madrid",1250],["Rome",1900],["Lisbonne",1800],["Vienne",1650],["Copenhague",1500],["Prague",1350],["Budapest",1900],["Athènes",3000],["Istanbul",3100],["Moscou",3300],["Marrakech",2700],["Le Cap Nord",3900],["Dakar",4900]];
-function facts(acts,Y,isCur,todayIdx){
-  const km=sum(acts,a=>a.km),el=sum(acts,a=>a.el),mt=sum(acts,a=>a.mt);
-  if(!acts.length) return [];
-  const F=[];const city=S.cfg.ville||"Rennes";
-  const add=(n,t,sub,w=1)=>F.push({n,t,sub,w});
-  if(el>0){const ev=el/8849;add(ev>=1?`×${nf(ev,1)}`:`${nf(ev*100)} %`,ev>=1?"l'Everest gravi depuis le niveau de la mer":"de l'Everest gravi",`${nf(el)} m de dénivelé positif`,3)}
-  if(el>1600) add(`×${nf(el/1610)}`,"le Mont Ventoux par Bédoin","1 610 m de D+ par ascension",2);
-  const c=[...CITIES].filter(x=>x[1]<=km).sort((a,b)=>b[1]-a[1])[0];
-  if(c) add(nf(km/c[1],1)+"×",`la route ${city} → ${c[0]}`,`≈ ${nf(c[1])} km par la route`,3);
-  add(`${nf(km/40075*100,1)} %`,"du tour de la Terre",`il en reste ${nf(Math.max(0,40075-km))} km`,2);
-  if(km>500) add(`${nf(km/3340*100)} %`,"d'un Tour de France","≈ 3 340 km en 21 étapes",2);
-  add(`${nf(mt/86400,1)} j`,"passés en selle, non-stop",`soit ${nf(mt/3600)} heures`,2);
-  const cal=sum(acts,a=>a.cal||0),kcal=cal>0?cal:km*28;
-  add(nf(kcal/240),"croissants brûlés",cal>0?"à 240 kcal le croissant":"estimation, à 240 kcal le croissant",3);
-  add(nf(kcal/530),"jambon-beurre de carburant","à 530 kcal le sandwich",1);
-  const d=new Array(7).fill(0);acts.forEach(a=>d[wd(a.dt)]+=a.km);const fav=d.indexOf(Math.max(...d));
-  add(DAYS[fav],`ton jour préféré : le ${DAYS_FULL[fav]}`,`${nf(d[fav]/km*100)} % de tes km`,3);
-  const early=acts.filter(a=>a.dt.getHours()<8).length;
-  if(early) add(nf(early),`sorties lancées avant 8 h`,`${nf(early/acts.length*100)} % de tes sorties`,2);
-  const st=streaks(acts);
-  if(st.bestW>1) add(nf(st.bestW),"semaines d'affilée avec au moins une sortie","ta meilleure série",3);
-  if(st.bestD>1) add(nf(st.bestD),"jours de suite sur le vélo","ta plus longue série",2);
-  const lastA=S.all.filter(a=>RIDE_TYPES.has(a.t)).slice(-1)[0];
-  if(isCur&&lastA){const ago=Charge.daysAgo(lastA.dt);add(ago===0?"Auj.":`${ago} j`,ago===0?"tu as roulé aujourd'hui":"depuis ta dernière sortie",lastA.n,2)}
-  const elapsed=isCur?todayIdx+1:daysInYear(Y);add(`${nf(km/elapsed,1)}`,"km par jour en moyenne","week-ends et jours de pluie compris",2);
-  const big=acts.filter(a=>a.km>=200);if(big.length) add(nf(big.length),`sorties de 200 km et plus`,`${nf(sum(big,a=>a.km))} km au total`,3);
-  const beats=sum(acts.filter(a=>a.hr>0),a=>a.hr*a.mt/60);if(beats>0) add(beats>=1e6?`${nf(beats/1e6,1)} M`:nf(beats),"battements de cœur sur le vélo",`à ${nf(sum(acts.filter(a=>a.hr>0),a=>a.hr*a.mt)/Math.max(1,sum(acts.filter(a=>a.hr>0),a=>a.mt)))} bpm de moyenne`,2);
-  const hte=acts.filter(a=>a.te>=4).length;if(hte) add(nf(hte),"sorties à effet aérobie « très important » (4+)","selon le Training Effect Garmin",1);
-  const ind=acts.filter(isIndoor),imt=sum(ind,a=>a.mt);if(imt>3600) add(nf(imt/2700),"épisodes de série regardés sur le home trainer","si un épisode dure 45 min",2);
-  const wkend=acts.filter(a=>wd(a.dt)>=5),wk=sum(wkend,a=>a.km);add(`${nf(wk/km*100)} %`,"de tes km faits le week-end",`${nf(km-wk)} km en semaine`,1);
-  const vm=maxBy(acts.filter(a=>!isIndoor(a)),a=>a.vmax);if(vm&&vm.vmax>40) add(nf(vm.vmax),"km/h : ta pointe de vitesse",`${vm.n} · ${fmtDate(vm.dt)}`,2);
-  const months=new Array(12).fill(0);acts.forEach(a=>months[a.dt.getMonth()]+=a.km);const bm=months.indexOf(Math.max(...months));
-  add(MONTHS[bm].replace(".",""),`ton plus gros mois : ${MONTHS_FULL[bm]}`,`${nf(months[bm])} km`,2);
-  return F;
-}
-function factsRun(acts,Y,isCur,todayIdx){
-  const km=sum(acts,a=>a.km),el=sum(acts,a=>a.el),mt=sum(acts,a=>a.mt);
-  if(!acts.length) return [];
-  const F=[];const city=S.cfg.ville||"Rennes";
-  const add=(n,t,sub,w=1)=>F.push({n,t,sub,w});
-  if(el>0){const ev=el/8849;add(ev>=1?`×${nf(ev,1)}`:`${nf(ev*100)} %`,ev>=1?"l'Everest gravi depuis le niveau de la mer":"de l'Everest gravi",`${nf(el)} m de dénivelé positif`,3)}
-  const c=[...CITIES].filter(x=>x[1]<=km).sort((a,b)=>b[1]-a[1])[0];
-  if(c) add(nf(km/c[1],1)+"×",`la route ${city} → ${c[0]}, à pied`,`≈ ${nf(c[1])} km par la route`,3);
-  add(`${nf(km/40075*100,1)} %`,"du tour de la Terre à pied",`il en reste ${nf(Math.max(0,40075-km))} km`,2);
-  if(km>=10) add(nf(km/42.195,1),"marathons mis bout à bout",`${nf(km)} km au total`,3);
-  add(nf(km*1000/400),"tours de piste de 400 m",`${nf(km)} km au total`,1);
-  add(`${nf(mt/3600)} h`,"passées à courir",`soit ${nf(mt/86400,1)} jour${mt/86400>=2?"s":""} non-stop`,2);
-  const cal=sum(acts,a=>a.cal||0);if(cal>0) add(nf(cal/240),"croissants brûlés","à 240 kcal le croissant",3);
-  const d=new Array(7).fill(0);acts.forEach(a=>d[wd(a.dt)]+=a.km);const fav=d.indexOf(Math.max(...d));
-  if(km>0) add(DAYS[fav],`ton jour préféré pour courir : le ${DAYS_FULL[fav]}`,`${nf(d[fav]/km*100)} % de tes km`,3);
-  const early=acts.filter(a=>a.dt.getHours()<8).length;
-  if(early) add(nf(early),`sorties lancées avant 8 h`,`${nf(early/acts.length*100)} % de tes sorties`,2);
-  const st=streaks(acts);
-  if(st.bestW>1) add(nf(st.bestW),"semaines d'affilée avec au moins une course","ta meilleure série",3);
-  if(st.bestD>1) add(nf(st.bestD),"jours de suite à courir","ta plus longue série",2);
-  const lastA=S.all.filter(isRunAct).slice(-1)[0];
-  if(isCur&&lastA){const ago=Charge.daysAgo(lastA.dt);add(ago===0?"Auj.":`${ago} j`,ago===0?"tu as couru aujourd'hui":"depuis ta dernière course",lastA.n,2)}
-  const elapsed=isCur?todayIdx+1:daysInYear(Y);add(`${nf(km/elapsed,1)}`,"km par jour en moyenne","jours de repos compris",2);
-  const semi=acts.filter(a=>a.km>=21.1);if(semi.length) add(nf(semi.length),`sortie${semi.length>1?"s":""} de 21,1 km et plus`,`${nf(sum(semi,a=>a.km))} km au total`,3);
-  const hrA=acts.filter(a=>a.hr>0),beats=sum(hrA,a=>a.hr*a.mt/60);if(beats>0) add(beats>=1e6?`${nf(beats/1e6,1)} M`:nf(beats),"battements de cœur en courant",`à ${nf(sum(hrA,a=>a.hr*a.mt)/Math.max(1,sum(hrA,a=>a.mt)))} bpm de moyenne`,2);
-  const hte=acts.filter(a=>a.te>=4).length;if(hte) add(nf(hte),"courses à effet aérobie « très important » (4+)","selon le Training Effect Garmin",1);
-  const wkend=acts.filter(a=>wd(a.dt)>=5),wk=sum(wkend,a=>a.km);if(km>0) add(`${nf(wk/km*100)} %`,"de tes km faits le week-end",`${nf(km-wk)} km en semaine`,1);
-  const months=new Array(12).fill(0);acts.forEach(a=>months[a.dt.getMonth()]+=a.km);const bm=months.indexOf(Math.max(...months));
-  if(km>0) add(MONTHS[bm].replace(".",""),`ton plus gros mois : ${MONTHS_FULL[bm]}`,`${nf(months[bm])} km`,2);
-  return F;
-}
-function renderFacts(acts,Y,isCur,todayIdx){
-  const F=runMode()?factsRun(acts,Y,isCur,todayIdx):facts(acts,Y,isCur,todayIdx);
-  // tirage pondéré déterministe, change à chaque clic sur « Autres anecdotes »
-  let seed=S.factSeed*9301+Y*49297+S.sport.length*233;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
-  const pool=F.map(f=>({f,k:Math.pow(rnd(),1/f.w)})).sort((a,b)=>b.k-a.k).slice(0,6).map(x=>x.f);
-  document.getElementById("facts").innerHTML=pool.length?pool.map(f=>`<div class="fact"><div class="n">${esc(f.n)}</div><div class="t">${esc(f.t)}<small>${esc(f.sub||"")}</small></div></div>`).join(""):`<div class="empty">Pas encore d'anecdote cette année.</div>`;
-}
-
 // ------------------------------------------------------------------ Rides
 function traceSvg(pts){
   if(!pts||pts.length<2) return `<svg viewBox="0 0 76 76"><path d="M22 52c8-4 10-22 18-24s8 14 16 10" fill="none" stroke="var(--ghost)" stroke-width="2.4" stroke-dasharray="2 5" stroke-linecap="round"/></svg>`;
@@ -564,45 +236,42 @@ function traceSvg(pts){
 // Séance d'intérieur (pas de tracé) : petit écran noir avec la puissance moyenne (allure sur tapis), comme sur MyWhoosh / Zwift.
 const SPORT_ICO={
   bike:'<path d="M5.5 16.5 9 9h6l3.5 7.5M9 9l3 7.5H5.5M15 9l-1-3h-2"/><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/>',
-  run:'<circle cx="14.5" cy="4.5" r="1.8"/><path d="M7 21l3.2-5.5 3.3 2.5V22M5.5 11.5 9 8.5h4.5l2 3.5 3 1M10.2 15.5 12 9"/>'};
+  run:'<circle cx="14.5" cy="4.5" r="1.8"/><path d="M7 21l3.2-5.5 3.3 2.5V22M5.5 11.5 9 8.5h4.5l2 3.5 3 1M10.2 15.5 12 9"/>',
+  mus:'<path d="M4 10v4M7 7.5v9M17 7.5v9M20 10v4M7 12h10"/>'};
 function rideHtml(a){
-  const run=isRunAct(a), indoor=run?isRunIndoor(a):isIndoor(a), pace=actPace(a);
-  const st=[["Distance",`${nf(a.km,1)} km`]];
-  if(run){ if(pace) st.push(["Allure",`${paceTxt(pace)} /km`]); st.push(["Temps",hfmt(a.mt)]); if(a.el&&!indoor) st.push(["Dénivelé",`${nf(a.el)} m`]); else if(a.hr>0) st.push(["FC",`${nf(a.hr)} bpm`]); }
+  const run=isRunAct(a), mus=!run&&!(a.km>0), indoor=run?isRunIndoor(a):isIndoor(a), pace=actPace(a);
+  const st=mus?[["Temps",hfmt(a.et||a.mt)]]:[["Distance",`${nf(a.km,1)} km`]];
+  if(mus){ if(a.hr>0) st.push(["FC",`${nf(a.hr)} bpm`]); if(a.cal>0) st.push(["Énergie",`${nf(a.cal)} kcal`]); }
+  else if(run){ if(pace) st.push(["Allure",`${paceTxt(pace)} /km`]); st.push(["Temps",hfmt(a.mt)]); if(a.el&&!indoor) st.push(["Dénivelé",`${nf(a.el)} m`]); else if(a.hr>0) st.push(["FC",`${nf(a.hr)} bpm`]); }
   else { if(a.el) st.push(["Dénivelé",`${nf(a.el)} m`]); st.push(["Temps",hfmt(a.mt)]);
     if(a.mt&&!indoor) st.push(["Vitesse",`${nf(a.km/a.mt*3600,1)} km/h`]); else if(a.w) st.push(["Puissance",`${a.w} W`]); }
-  const thumb=!indoor&&a.km>=3?`<div class="map">${traceSvg(S.traces[a.id])}</div>`   // sous 3 km, la coupure de 400 m aux deux bouts ne laisse presque rien
+  const thumb=mus?`<div class="map sh"><b>${Math.round((a.et||a.mt)/60)}</b><small>min</small></div>`:!indoor&&a.km>=3?`<div class="map">${traceSvg(S.traces[a.id])}</div>`   // sous 3 km, la coupure de 400 m aux deux bouts ne laisse presque rien
     :!indoor?`<div class="map sh"><b>${hfmt(a.mt)}</b><small>durée</small></div>`
     :run?`<div class="map in"><b>${pace?paceTxt(pace):hfmt(a.mt)}</b><small>${pace?"min/km":"durée"}</small></div>`
     :`<div class="map in"><b>${a.w?a.w:hfmt(a.mt)}</b><small>${a.w?"W moy.":"durée"}</small></div>`;
   const where=indoor?(run?"Tapis":"Home trainer"):"";
   return `<a class="ride" href="${actUrl(a)}" target="_blank" rel="noopener">
-    <div class="who"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SPORT_ICO[run?"run":"bike"]}</svg></span>
+    <div class="who"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SPORT_ICO[run?"run":mus?"mus":"bike"]}</svg></span>
       <div style="min-width:0"><div class="nm">${esc(a.n)}</div><div class="dt">${fmtDate(a.dt,true)}${where?`, <span class="indoor">${where}</span>`:""}</div></div></div>
     <div class="st">${st.map(([l,v])=>`<div><span>${l}</span><b>${v}</b></div>`).join("")}</div>
     ${thumb}</a>`;
 }
-function renderRides(){
-  const sp=SPORTS.find(s=>s.id===S.sport)||SPORTS[0];
+let ridesN=12;
+function renderRides(acts){
   // un enregistrement vide (0 km, moins d'une minute : démarré par erreur) n'a rien à montrer ici ; il reste compté ailleurs
-  const L=S.all.filter(a=>sp.f(a)&&!(a.km<.1&&(a.mt||0)<60)).slice(innerWidth<520?-5:-10).reverse();
-  document.getElementById("rides").innerHTML=L.map(rideHtml).join("")||`<div class="empty">Aucune sortie</div>`;
-}
-
-function renderYears(){
-  const sp=SPORTS.find(s=>s.id===S.sport)||SPORTS[0];
-  const by={};S.all.filter(sp.f).forEach(a=>{const y=a.dt.getFullYear();const o=by[y]=by[y]||{km:0,el:0,n:0,mt:0};o.km+=a.km;o.el+=a.el;o.n++;o.mt+=a.mt});
-  const ys=Object.keys(by).map(Number).sort((a,b)=>b-a);const mx=Math.max(...ys.map(y=>by[y].km),1);
-  document.getElementById("years-table").innerHTML=`<table><thead><tr><th>Année</th><th style="width:34%"></th><th>km</th><th>D+</th><th>Sorties</th><th>Heures</th></tr></thead><tbody>${ys.map(y=>`<tr class="${y===S.year?"cur":""}"><td>${y}</td><td><div class="yearbar" style="width:${by[y].km/mx*100}%;${y===S.year?"":"opacity:.35"}"></div></td><td>${nf(by[y].km)}</td><td>${nf(by[y].el)}</td><td>${nf(by[y].n)}</td><td>${nf(by[y].mt/3600)}</td></tr>`).join("")}</tbody></table>`;
+  const A=acts.filter(a=>!(a.km<.1&&(a.mt||0)<60)).reverse(), L=A.slice(0,ridesN), box=document.getElementById("rides");
+  box.innerHTML=L.map(rideHtml).join("")+(A.length>ridesN?`<button class="btn ridesmore" type="button">Voir ${Math.min(20,A.length-ridesN)} de plus</button>`:"")||`<div class="empty">Aucune séance</div>`;
+  const m=box.querySelector(".ridesmore"); if(m) m.onclick=()=>{ridesN+=20;renderRides(acts)};
 }
 
 // ------------------------------------------------------------------ Boot
-let rT,lastW=innerWidth;addEventListener("resize",()=>{if(innerWidth===lastW)return;lastW=innerWidth;clearTimeout(rT);rT=setTimeout(()=>{if(S.all.length)render()},150)});
+let rT,lastW=innerWidth;addEventListener("resize",()=>{if(innerWidth===lastW)return;lastW=innerWidth;clearTimeout(rT);rT=setTimeout(()=>{if(S.all.length&&Nav.curTab()==="activites")render()},150)});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")load()});
 setInterval(()=>{if(document.visibilityState==="visible")load()},5*60*1000);
 addEventListener("DOMContentLoaded",()=>load());   // après les scripts du bas de page (Charge, Nav, Recup…)
 </script>
 <script src="charge.js"></script>
+<script src="graphes.js"></script>
 <script src="equip.js"></script>
 <script src="nav.js"></script>
 <script src="recup.js"></script>
@@ -624,5 +293,6 @@ addEventListener("DOMContentLoaded",()=>load());   // après les scripts du bas 
 <script src="arrets.js"></script>
 <script src="sortie.js"></script>
 <script src="roads.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

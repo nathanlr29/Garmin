@@ -132,5 +132,10 @@ function status() {  // pour l'onglet Sortie : km depuis le dernier graissage
   const hist = ls.get(K_LUBE, []); if (!hist.length) return null;
   return { km: outdoorRides(new Date(hist[0])).reduce((s, a) => s + a.km, 0), lim: ls.get(K_KM, 200) };
 }
-window.Chain = { render, status };
+function lube() {   // graissée maintenant (accueil) ; rend l'annulation
+  const old = ls.get(K_LUBE, []), iso = new Date().toISOString(); ls.set(K_LUBE, mergeLube([iso], old));
+  const t = setTimeout(() => SY?.push("chain", [{ id: "lube:" + iso, ts: Date.now(), v: iso }]), 6000);   // envoyé une fois le délai d'annulation passé
+  return () => { clearTimeout(t); ls.set(K_LUBE, old); };
+}
+window.Chain = { render, status, lube };
 })();

@@ -11,7 +11,7 @@ const NOW = new Date(2026, 11, 2, 7, 30);
 const parseLocal = s => { const [d, t = "00:00:00"] = s.split("T"); const [y, m, dd] = d.split("-").map(Number); const [h, mi, se] = t.split(":").map(Number); return new Date(y, m - 1, dd, h || 0, mi || 0, se || 0); };
 const acts = JSON.parse(read("../data/activities.json")).filter(a => parseLocal(a.d) <= NOW).map(a => ({ ...a, km: a.m / 1000, dt: parseLocal(a.d) }));
 const win = { Recup: { data: rec } };
-const COAST = read("../splash.js").match(/const COAST = "([^"]+)"/)[1];
+const COAST = read("../recap.js").match(/BW_COAST = "([^"]+)"/)[1];
 win.BW_COAST = COAST;
 const ctx = { window: win, S: { all: acts, traces }, RIDE_TYPES: RIDE, localStorage: { getItem: () => null, setItem() {} }, document: { addEventListener() {}, getElementById: () => null },
   addEventListener() {}, innerWidth: 1280, MONTHS: [], nf: n => String(n), Intl, console };

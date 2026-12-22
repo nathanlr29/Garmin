@@ -18,8 +18,8 @@ const FIT_DAYS = 120;
 const PERIODS = [[3, 92], [6, 183], [12, 365]];           // puces de la courbe : mois → jours
 const SHARE_DAYS = 30, WEEKS = 12;                          // répartition par sport : barre sur 30 jours, 12 semaines empilées
 const MIN_SESSION = 600;                                    // « séance » de la ligne « Ta semaine » : 10 min et plus
-const SPORTS = [["bike", "Vélo", "var(--accent)"], ["run", "Course", "var(--info)"], ["strength", "Muscu", "var(--z7)"], ["other", "Autre", "var(--ghost)"]];
-const LINE = { ctl: "var(--accent)", atl: "#e0457b", tsb: "var(--good)" };
+const SPORTS = [["bike", "Vélo", "var(--accent)"], ["run", "Course", "var(--ink)"], ["strength", "Muscu", "var(--ghost)"], ["other", "Autre", "var(--line)"]];
+const LINE = { ctl: "var(--accent)", atl: "var(--ink)", tsb: "var(--good)" };
 const RECUP_COL = ["var(--good)", "var(--info)", "var(--warn)", "var(--bad)"];   // états du score de récup : dans l'onglet Récup (html.night), --teal / --accent-2 / --amber / --rose ont les mêmes valeurs
 const K_PERIOD = "synPeriod", K_DETAILS = "synDetails";
 const READY_LOW = 45;                                       // récup du jour sous 45 : seuil du Plan (clé déplacée ou remplacée)
@@ -560,18 +560,22 @@ function arome(h) {
     out[m[1]] = h[k].map((v, i) => x && x[i] != null ? x[i] : v); }
   return Object.keys(out).length > 1 ? out : h;
 }
-async function loadWx() {
-  const box = document.getElementById("syWx"); if (!box) return;
+// prévisions pour des jours donnés (mêmes règles que « Ce week-end, dehors ? ») : [{ dt, ok, verdict, rain, wind, … }] ou null
+async function wxFor(days, keep = K_WX) {
   let st = null; try { st = JSON.parse(localStorage.getItem("soStart")); } catch (e) {}
   const cfg = (typeof S !== "undefined" && S.cfg) || {}, lat = st && isFinite(st.lat) ? st.lat : cfg.latitude ?? 48.1173, lon = st && isFinite(st.lon) ? st.lon : cfg.longitude ?? -1.6778;
-  const days = weekendDays(Date.now()), a = ymd(days[0]), b = ymd(days[days.length - 1]), key = `${lat.toFixed(2)},${lon.toFixed(2)}|${a}|${b}`;
-  let j = null; try { const c = JSON.parse(localStorage.getItem(K_WX)); if (c && c.key === key && Date.now() - c.at < WX.ttl) j = c.j; } catch (e) {}
+  const a = ymd(days[0]), b = ymd(days[days.length - 1]), key = `${lat.toFixed(2)},${lon.toFixed(2)}|${a}|${b}`;
+  let j = null; try { const c = JSON.parse(localStorage.getItem(keep)); if (c && c.key === key && Date.now() - c.at < WX.ttl) j = c.j; } catch (e) {}
   if (!j) {
     try { const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&hourly=temperature_2m,precipitation,precipitation_probability,wind_speed_10m,wind_gusts_10m,wind_direction_10m&start_date=${a}&end_date=${b}&timezone=Europe%2FParis&models=meteofrance_arome_france_hd,best_match`);
-      if (!r.ok) return; const J = await r.json(); j = arome(J.hourly); if (!j) return; j.off = J.utc_offset_seconds; lsSet(K_WX, JSON.stringify({ key, at: Date.now(), j })); } catch (e) { return; }
+      if (!r.ok) return null; const J = await r.json(); j = arome(J.hourly); if (!j) return null; j.off = J.utc_offset_seconds; lsSet(keep, JSON.stringify({ key, at: Date.now(), j })); } catch (e) { return null; }
   }
-  const el = document.getElementById("syWx"); if (!el) return;
-  const L = weekendWx(j, days); if (!L.some(d => d.ok)) return;
+  return weekendWx(j, days);
+}
+async function loadWx() {
+  if (!document.getElementById("syWx")) return;
+  const days = weekendDays(Date.now()), cfg = (typeof S !== "undefined" && S.cfg) || {}, L = await wxFor(days);
+  const el = document.getElementById("syWx"); if (!el || !L || !L.some(d => d.ok)) return;
   const far = Math.round((days[0] - new Date(new Date().toDateString())) / DAY) >= WX.far;
   const tone = d => d.ok ? BAND[d.verdict] : "var(--ghost)";
   el.querySelector("#syWxBody").innerHTML = `<p class="syans">${weekendAnswer(L)}</p>
@@ -696,7 +700,7 @@ function indic(D) {
 }
 
 // ------------------------------------------------------------------ Données de la page
-function gather() {
+function gather(lite) {   // lite : sans l'historique des alertes ni le relevé (accueil)
   const today = new Date(), acts = (typeof S !== "undefined" && S.all) || [], ch = window.Charge, loads = ch.dayLoads(acts), daily = ch.dayLoadsBySport(acts);
   const profile = (window.Recup && window.Recup.data && window.Recup.data.profile) || {}, now = today.getTime();
   const firstT = acts.length ? Math.min(...acts.map(a => a.dt.getTime())) : null;
@@ -721,8 +725,8 @@ function gather() {
   const lastFtp = ftpSer.length && now - ftpSer[ftpSer.length - 1].t < DAY ? ftpSer[ftpSer.length - 1] : null;   // le point d'aujourd'hui = les 28 derniers jours
   const obj = { ftp: objective(ftpSer, ftpNow, G.ftp, now), vo2: objective(vo2Ser, vo2Cur, G.vo2, now), goals: G, ftpCheck: ftpCheckLine(ftpNow, lastFtp), ultra: ultraLine(ultraStat(acts, now)) };
   let pal = null; try { pal = palSummary(JSON.parse(localStorage.getItem("palLog"))); } catch (e) {}
-  const res = detectAll(dctx, today), hist = Object.fromEntries(DETECTORS.map(([k, , fn]) => [k, alertHistory(fn, dctx, today)]));
-  const report = acts.length ? weekReport(dctx, today, planAPI) : null;
+  const res = detectAll(dctx, today), hist = lite ? null : Object.fromEntries(DETECTORS.map(([k, , fn]) => [k, alertHistory(fn, dctx, today)]));
+  const report = acts.length && !lite ? weekReport(dctx, today, planAPI) : null;
   // séance prévue ce soir (Plan) pour la phrase « Que faire aujourd'hui ? »
   try { if (planAPI && planAPI.watch) planAPI.watch(); } catch (e) {}   // séances clés course vers la montre, même sans ouvrir le Plan (seances.js)
   let planned = null, done = []; try { const pl = planAPI && planAPI.plannedFor(ymd(today)); if (pl) ({ planned, done } = todaySessions(pl, planAPI.TYPES, planAPI.doneOn ? planAPI.doneOn(ymd(today)) : [])); else if (planAPI && planAPI.doneOn) done = todaySessions(null, planAPI.TYPES, planAPI.doneOn(ymd(today))).done; } catch (e) {}
@@ -855,7 +859,7 @@ async function open() {
   render();
 }
 
-window.Synthese = { open, render, _: { todaySessions, theilSen, ultraStat, ultraLine, palSummary, ULTRA, PAL, ftpOf, ftpPoints, goalsFrom, ftpCheckLine, FTPM, projection, detGray, detLoad, detHrv, detSleep, detResp, DETECTORS, alertHistory, detectAll, weekReport, showReleve, median, GOALS, PROJ, DET, fitAt, fitSeries, variation, formLabel, sportShare, weeklyBySport, weekStats, vsAvg, listSeries, valueBefore, listVariation, recupColor, mondayOf, FIT_DAYS, PERIODS,
+window.Synthese = { open, render, gather, wxFor, _: { todaySessions, theilSen, ultraStat, ultraLine, palSummary, ULTRA, PAL, ftpOf, ftpPoints, goalsFrom, ftpCheckLine, FTPM, projection, detGray, detLoad, detHrv, detSleep, detResp, DETECTORS, alertHistory, detectAll, weekReport, showReleve, median, GOALS, PROJ, DET, fitAt, fitSeries, variation, formLabel, sportShare, weeklyBySport, weekStats, vsAvg, listSeries, valueBefore, listVariation, recupColor, mondayOf, FIT_DAYS, PERIODS,
   trendWord, progress, advice, weekendDays, weekendWx, weekendAnswer, wxLine, wxHoursHtml, wxMoreUrl, windFrom, WX, objective, objLine, objectivesAnswer, detAnswer, weekAnswer, shareAnswer, curveTitle, weeksTitle, projTitle, hmTxt, peakOf, partOfMonth, TREND, READY_LOW, DET_TXT, HELP } };
 document.addEventListener("velo:loaded", () => { if (window.Nav && window.Nav.curTab() === "synthese") open(); });
 let rt, lw = innerWidth; addEventListener("resize", () => { if (innerWidth === lw) return; lw = innerWidth; clearTimeout(rt); rt = setTimeout(() => { if (window.Nav && window.Nav.curTab() === "synthese" && S_.D) render(); }, 150); });
