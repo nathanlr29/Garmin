@@ -312,7 +312,7 @@ function answer(o) {
   if (K && K.done) return `Séance clé de la semaine faite ✓ : ${K.w.title}${K.done.ok === true ? ", réussie" : K.done.ok === false ? ", à refaire" : ""}.`;
   const g = K && state && state.w && state.w[K.mon];
   if (g && g.done && !g.site) return `Séance clé de la semaine faite ✓ en suivant ta montre${g.date ? ` (${dLong(g.date)})` : ""} : ${K.w.title}. Dis si elle est réussie, pour passer au palier suivant.`;
-  if (K && K.act) return `Séance clé de la semaine faite ✓ (${K.run.label}) : ${K.w.title}. Dis si elle est réussie, pour passer au palier suivant.`;
+  if (K && K.act) return `Séance clé de la semaine faite ✓ (${K.run.label}) : ${K.sure === false ? `course rapide, sans titre. Si c'était bien ${K.w.title}, dis si elle est réussie` : `${K.w.title}${K.swap ? `, à la place de ${K.swap.toLowerCase()}` : ""}. Dis si elle est réussie, pour passer au palier suivant`}.`;
   if (K && K.own) return `Séance clé de la semaine : ta course structurée de ${dayName(K.own)} en tient lieu.`;
   if (K) { const main = K.w.steps.find(x => x.n && x.pace), pace = main ? ` à ${fmtPace(main.pace)} /km` : "";
     if (!K.d) return `Séance clé de la semaine : ${K.w.title}${pace}. ${K.why ? cap1(K.why) + ". " : ""}Plus de jour d'ici dimanche sans enchaîner avec une séance dure : elle saute, sauf si tu te sens vraiment frais.`;
@@ -321,7 +321,7 @@ function answer(o) {
       + `${K.why && !td ? ` ${cap1(K.why)}.` : ""}${K.days.length > 1 ? ` Si ce jour-là ne va pas : ${list(K.days.slice(1).map(dayName))}.` : ""}`; }
   const R = o.reprise;
   if (R && R.nextKey) return `Pas de séance clé cette semaine (palier ${R.k + 1} de ta reprise${R.light ? ", semaine allégée" : ""}) : que des footings. La prochaine arrive au palier ${R.nextKey.k + 1} : ${NAME[R.nextKey.t].toLowerCase()}.`;
-  return "Pas de séance clé cette semaine (semaine allégée) : que des footings.";
+  return "Pas de séance clé à pied cette semaine : que des footings.";
 }
 function cardHtml(o) {
   const P = o.P, K = o.key;

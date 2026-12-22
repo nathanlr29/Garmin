@@ -101,14 +101,14 @@ const real = proj(Y.listSeries(ftpHist)); const without = proj(Y.listSeries(ftpH
 assert.ok(Math.abs(real.rate - without.rate) < 1, `un test isolé (292 → 260) ne bouge pas la tendance : ${real.rate.toFixed(2)} contre ${without.rate.toFixed(2)} W/semaine`); assert.ok(real.rate > -1.5, "pas de bascule vers une pente fortement négative");
 // arrondis : FTP au watt, VO2max au dixième
 pr = Y.projection([0, 1, 2, 3, 4].map(i => ({ t: daysAgo(30 - i * 7), v: 63 + .037 * i })), 65, "2026-12-31", NOWT, 63.2, 1); assert.equal(pr.text.cur, 63.2); assert.equal(pr.text.projected, Math.round(pr.projected * 10) / 10); assert.equal(Math.round(proj(lineSer(4)).text.projected), proj(lineSer(4)).text.projected, "FTP entière");
-// FTP mesurée (comme le Plan) : max(20 min × 95 %, 1 h), meilleure des 4 semaines glissantes, un point par semaine ; ni test rampe ni FTP Garmin
+// FTP mesurée (comme le Plan) : max(20 min × 95 %, 1 h), meilleure des 60 derniers jours, comme le Plan (22/12/2026), un point par semaine ; ni test rampe ni FTP Garmin
 assert.match(read("../synthese.js"), /20 min × 95 %/); assert.doesNotMatch(read("../synthese.js"), /rampPoints|ftpHist\)/, "plus de test rampe ni de FTP Garmin dans la projection");
 same(Y.ftpOf({ pc: { "1200": 228, "3600": 210 } }), { v: 217, w: 228, l: "20 min" }, "20 min × 95 %"); same(Y.ftpOf({ pc: { "1200": 220, "3600": 212 } }), { v: 212, w: 212, l: "1 h" }, "1 h si meilleur");
 assert.equal(Y.ftpOf({ pc: { "60": 400 } }), null, "une minute ne compte pas"); assert.equal(Y.ftpOf({}), null);
 const fr = (back, w20, o = {}) => ({ t: "Ride", mt: 3600, dt: new Date(daysAgo(back)), pc: { "1200": w20 }, ...o });
-let fp = Y.ftpPoints([fr(60, 200), fr(40, 220), fr(10, 210), fr(5, 400, { t: "running" }), fr(-3, 300), { t: "Ride", dt: new Date(daysAgo(20)) }], NOWT);
-assert.equal(fp[fp.length - 1].t, NOWT, "dernier point = aujourd'hui"); assert.equal(fp[fp.length - 1].v, 200, "28 derniers jours : 210 × 0,95 (course et sortie future ignorées)");
-assert.ok(fp.every((p, k) => !k || p.t - fp[k - 1].t === 7 * DAYMS), "un point par semaine"); assert.ok(fp[0].t - 28 * DAYMS >= daysAgo(60), "pas de point sans 4 semaines d'historique");
+let fp = Y.ftpPoints([fr(100, 200), fr(40, 220), fr(10, 210), fr(5, 400, { t: "running" }), fr(-3, 300), { t: "Ride", dt: new Date(daysAgo(20)) }], NOWT);
+assert.equal(fp[fp.length - 1].t, NOWT, "dernier point = aujourd'hui"); assert.equal(fp[fp.length - 1].v, 209, "60 derniers jours : 220 × 0,95 d'il y a 40 jours tient toujours (course et sortie future ignorées)");
+assert.ok(fp.every((p, k) => !k || p.t - fp[k - 1].t === 7 * DAYMS), "un point par semaine"); assert.ok(fp[0].t - 60 * DAYMS >= daysAgo(100), "pas de point sans 60 jours d'historique");
 assert.equal(Math.max(...fp.map(p => p.v)), 209, "220 × 0,95"); assert.equal(fp.find(p => p.v === 209).l, "20 min");
 same(Y.ftpPoints([], NOWT), []);
 const realFp = Y.ftpPoints(acts, NOWT); assert.ok(realFp.length >= 20 && realFp.every(p => p.v >= 150 && p.v <= 240), `vraies données : FTP mesurée entre 150 et 240 W (${realFp.map(p => p.v)})`);
@@ -133,7 +133,7 @@ same(Y.goalsFrom(null), { ftp: 300, vo2: 65, date: "2026-12-31", plan: false });
 assert.match(Y.objLine(proj(lineSer(1)), "W", 0, "2027-03-31"), / au 31\/03\./, "date de l'objectif du Plan");
 // FTP du Plan contre la mesure
 const lastM = { v: 196, w: 206, l: "20 min", a: { dt: new Date(2026, 9, 3) } };
-assert.equal(Y.ftpCheckLine(240, lastM), "Mesurée sur 4 semaines : 196 W (20 min à 206 W, le 3 oct.), 18 % sous ta FTP du Plan. Le test 20 min tranchera.");
+assert.equal(Y.ftpCheckLine(240, lastM), "Mesurée sur 60 jours : 196 W (20 min à 206 W, le 3 oct.), 18 % sous ta FTP du Plan. Le test 20 min tranchera.");
 assert.match(Y.ftpCheckLine(200, lastM), /comme ta FTP du Plan\.$/); assert.match(Y.ftpCheckLine(180, lastM), /passe-la à 196 W\.$/);
 assert.match(Y.ftpCheckLine(240, null), /^FTP du Plan : 240 W\. Aucun effort .* test 20 min/); assert.equal(Y.ftpCheckLine(null, null), "");
 assert.deepEqual(Y.GOALS && JSON.parse(JSON.stringify(Y.GOALS)), { ftp: 300, vo2: 65, date: "2026-12-31" });
@@ -250,7 +250,7 @@ assert.equal(ad.text, "Fatigue récente élevée, récup moyenne et 2 signaux de
 for (const tsb of [-60, -25.01, -25, -10, 5, 5.01, 40]) assert.equal(Y.advice({ tsb, reco: 70, hrvLow: false, planned: null }).label, planLabel({ tsb }), `étiquette de fraîcheur à ${tsb} = celle du Plan`);
 // séance du jour faite : la phrase passe à la récup (demande de Nathan, 27/10/2026)
 const plain = o => JSON.parse(JSON.stringify(o)), TY = { thr: { hard: 1 }, end: {}, rfoot: {} }, thrPl = { t: "thr", dur: 60, label: "Seuil", w: { title: "Seuil #2 · 3 × 10'" } };
-let sj = Y.todaySessions({ ...thrPl, st: "plan" }, TY, []); assert.deepEqual(plain(sj), { planned: { label: "Seuil #2 · 3 × 10'", dur: 60, hard: true }, done: [] }, "rien de fait : la séance reste prévue");
+let sj = Y.todaySessions({ ...thrPl, st: "plan" }, TY, []); assert.deepEqual(plain(sj), { planned: { label: "Seuil #2 · 3 × 10'", dur: 60, hard: true, when: "ce soir" }, done: [] }, "rien de fait : la séance reste prévue");
 sj = Y.todaySessions({ ...thrPl, st: "done", acts: [{ id: 1, mt: 3720, n: "MyWhoosh" }] }, TY, [{ id: 1, mt: 3720, n: "MyWhoosh" }]);
 assert.equal(sj.planned, null); assert.deepEqual(plain(sj.done), [{ label: "Seuil #2 · 3 × 10'", min: 62, plan: true }], "séance faite : rattachée au Plan, pas comptée deux fois");
 ad = Y.advice({ tsb: 14, reco: 73, hrvLow: false, planned: sj.planned, done: sj.done }); assert.equal(ad.tone, "good");
@@ -260,9 +260,9 @@ assert.equal(ad.text, "Séance « Seuil #2 · 3 × 10' » (62 min) faite ✓. C'
 ad = Y.advice({ tsb: -30, reco: 70, hrvLow: false, planned: null, done: sj.done }); assert.equal(ad.tone, "good", "faite : plus de « à alléger »");
 assert.equal(ad.text, "Séance « Seuil #2 · 3 × 10' » (62 min) faite ✓. Fatigue récente très élevée : récupère bien ce soir, mange bien et couche-toi tôt.");
 sj = Y.todaySessions({ t: "end", dur: 90, label: "Endurance", st: "done", acts: [{ id: 2, mt: 5400 }], run: { t: "rfoot", dur: 30, label: "Footing", sport: "run", st: "plan" } }, TY, [{ id: 2, mt: 5400 }]);
-assert.deepEqual(plain(sj.planned), { label: "Footing", dur: 30, hard: false }, "vélo fait, course encore prévue");
+assert.deepEqual(plain(sj.planned), { label: "Footing", dur: 30, hard: false, when: "aujourd'hui" }, "vélo fait, course encore prévue");
 ad = Y.advice({ tsb: 14, reco: 73, hrvLow: false, planned: sj.planned, done: sj.done });
-assert.equal(ad.text, "Séance « Endurance » (90 min) faite ✓. Tu es frais et bien récupéré : ta séance « Footing » de 30 min prévue ce soir se fait sans souci.");
+assert.equal(ad.text, "Séance « Endurance » (90 min) faite ✓. Tu es frais et bien récupéré : ta séance « Footing » de 30 min prévue aujourd'hui se fait sans souci.");
 sj = Y.todaySessions(null, TY, [{ id: 3, mt: 2700, n: "Sortie vélo" }]); assert.deepEqual(plain(sj), { planned: null, done: [{ label: "Sortie vélo", min: 45, plan: false }] }, "sans plan : la sortie du jour compte");
 assert.match(Y.advice({ tsb: 0, reco: 70, hrvLow: false, planned: null, done: sj.done }).text, /^Sortie « Sortie vélo » \(45 min\) faite ✓\. C'est bouclé/);
 assert.equal(Y.todaySessions({ ...thrPl, st: "missed" }, TY, []).planned, null, "séance ratée (après 22 h) : plus « prévue ce soir »");
@@ -353,3 +353,15 @@ for (const k in Y.HELP) assert.ok(Y.HELP[k].split(/[.!?]\s/).length <= 3, "expli
   assert.equal(Y.wxMoreUrl(48.1173, -1.6778), "https://www.meteoblue.com/fr/meteo/semaine/48.12N1.68W");
 }
 console.log("ok synthese 4-bis : amorce de la courbe, phrases (progression, aujourd'hui, objectifs, alertes, semaine), barres d'objectif, titres des détails, pas de sigle");
+
+// ---- la carte Aujourd'hui ne se contredit plus (22/12/2026) : pas de « ni VFC basse » le matin où la nuit la montre basse, ni de détecteur sans données
+{
+  const ok = { active: false, status: "ok" }, all = { gray: ok, load: ok, hrv: ok, sleep: ok, resp: ok };
+  assert.equal(Y.okText(all), "Aucune alerte de fond : ni zone grise, ni charge qui s'emballe, ni VFC basse, ni dette de sommeil, ni respiration haute.");
+  const low = Y.okText(all, ["hrv"]); assert.doesNotMatch(low, /ni VFC basse/); assert.match(low, /Ta VFC de cette nuit est basse/);
+  assert.doesNotMatch(Y.okText({ ...all, hrv: { active: false, status: "nodata" } }), /VFC/, "sans nuit : la VFC n'est pas citée");
+  const w = p => Y.todaySessions(p, TY, []).planned.when;
+  assert.equal(w({ ...thrPl, place: "mw", st: "plan" }), "ce soir"); assert.equal(w({ t: "long", label: "Sortie longue", dur: 180, place: "out", st: "plan" }), "aujourd'hui"); assert.equal(w({ t: "rfoot", label: "Footing", dur: 30, sport: "run", st: "plan" }), "aujourd'hui");
+  const M = Y.weekStats([{ t: "strength_training", mt: 500, et: 2700, dt: new Date(NOW.getTime() - 36e5), d: "" }], NOW, () => 10); assert.equal(M.cur.strength, 1, "muscu de 45 min comptée même avec 8 min « en mouvement »"); near(M.cur.hours, .75, 1e-9, "durée réelle");
+}
+console.log("ok synthese (cohérence) : alertes, moment de la séance, durée de la muscu");

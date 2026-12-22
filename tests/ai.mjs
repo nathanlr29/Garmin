@@ -130,7 +130,7 @@ vm.createContext(c3); vm.runInContext(readFileSync(new URL("../ia.js", import.me
 const IA = c3.window.IA, D = IA.data(now);
 for (const re of [/Nous sommes vendredi 30 octobre 2026, c'est le soir\./, /^Heure : 19 h 45\.$/m, /Déjà fait aujourd'hui : muscu Legs \(jambes\) à 6 h 25 \(45 min\), course à pied à 18 h 00 \(43 min\)\./,
   /FTP de travail 230 W/, /Garmin, 262 W, est trop haute/, /74 kg/, /Z2 119-138/, /VO2max Garmin 58,0 \(de 58,0 à 62,0 sur 30 jours : la valeur change selon/, /allure seuil 4:12 \/km/,
-  /niveau d'entraînement 67, fatigue récente 80, fraîcheur −13, soit « chargé »/, /ultra de 250 km/,
+  /niveau d'entraînement 67, fatigue récente 80, fraîcheur −13, soit « chargé »/, /VO2max 65, pour le 2026-12-31\./,
   // nuits : datées du réveil, verdict de la VFC écrit, champs absents omis
   /- réveil aujourd'hui \(ven\. 30\/10\) : couché 22:40, levé 08:30, 9 h 43 dormies/, /VFC 36 ms, SOUS sa zone normale \(45-60, moyenne 7 nuits 47\)/, /respiration 11,5 \/min/,
   /prêt à l'entraînement 85 \(HIGH\), plus de récupération à faire au réveil/, /score de récup de l'outil 52 \(moyen\)/, /- réveil hier \(jeu\. 29\/10\) : .*score de récup de l'outil 70 \(bon\)/,

@@ -116,10 +116,11 @@ function secProfile(now) {
   L.push(`Profil : FTP de travail ${ftp || "?"} W (celle du Plan ; la FTP estimée par Garmin${prof.ftp ? `, ${prof.ftp} W,` : ""} est trop haute, ne t'en sers pas)${kg ? `, ${n(kg, kg % 1 ? 1 : 0)} kg` : ""}${age ? `, ${age} ans` : ""} ; `
     + `FC max ${hz.max || "?"}, FC au seuil ${hz.lthr || "?"}, FC repos ${hz.rest || "?"} bpm${zones} ; ${vo2}`
     + `${lt.pace ? ` ; course : allure seuil ${paceS(lt.pace)}, FC seuil ${lt.hr || "?"}` : ""}.`);
-  try { const g = P && P._cfg && P._cfg().goal; if (g) L.push(`Objectifs du Plan : FTP ${g.ftp || "?"} W, VO2max ${g.vo2 || "?"}${g.date ? `, pour le ${g.date}` : ""} ; ultra de 250 km à 28 km/h.`); } catch (e) {}
+  try { const g = P && P._cfg && P._cfg().goal; if (g) L.push(`Objectifs du Plan : FTP ${g.ftp || "?"} W, VO2max ${g.vo2 || "?"}${g.date ? `, pour le ${g.date}` : ""}.`); } catch (e) {}
+  try { if (window.Objectifs && Objectifs.next(+now).length) L.push(`Objectifs suivants : ${Objectifs.text(acts(), +now)}`); } catch (e) {}
   // course : programme de reprise (reprise.js) et volume récent (course.js)
   try { const X = window.Reprise._, Pg = X.progress(acts(), new Date(now));
-    if (Pg.started) L.push("Course à pied : reprise après une blessure au tibia (périostite, arrêt en juin), en complément du vélo. Programme par paliers d'une semaine : footings faciles (où il peut parler, sous 150 bpm environ), foulée courte"
+    if (Pg.started && !(window.Objectifs && Objectifs.week(new Date(now), acts(), +now))) L.push("Course à pied : reprise après une blessure au tibia (périostite, arrêt en juin), en complément du vélo. Programme par paliers d'une semaine : footings faciles (où il peut parler, sous 150 bpm environ), foulée courte"
       + (X.KEYS && X.KEYS[Pg.k] ? `, plus une séance clé ce palier (${{ rstrides: "lignes droites", rhill: "côtes", rthr: "seuil", rvo2: "VO2max" }[X.KEYS[Pg.k]]}) et rien de plus dur` : ", pas de fractionné ce palier") + ". "
       + "Pas de jour fixe pour courir : il court quand ça l'arrange. "
       + X.answer(Pg, X.week(Pg.k, X.weekRuns(acts(), X.mondayOf(+now)), X.longCap(acts(), +now)), +now)); } catch (e) {}

@@ -226,7 +226,8 @@ function autoAvail(mon, acts = S.all || [], depth = AUTO.depth) {
 // comme une semaine où il n'a pas roulé les jours qui restent (aperçu de la semaine prochaine qui change chaque jour)
 function cfgFor(mon) {
   const m = mondayOf(mon), cur = mondayOf(new Date()), c = getCfg(), A = autoAvail(+m > +cur ? cur : m);
-  return A ? { ...c, days: A.days, auto: A } : c;
+  const O = objWeek(m), fit = D => O ? Objectifs.days(m, D, O) : D;   // plan 2027 : la sortie longue à pied (ou à vélo) prend le samedi
+  return A ? { ...c, days: fit(A.days), auto: A } : O ? { ...c, days: fit(c.days) } : c;
 }
 function getCfg() {
   let c = store2.get("planCfg");
@@ -241,6 +242,7 @@ const cfgSig = c => JSON.stringify([c.days.map(d => d.run === undefined && d.run
 
 // Périodisation : blocs de 4 semaines (3 de charge + 1 allégée) jusqu'à la semaine de l'objectif
 function phase(mon, c) {
+  const O = objWeek(mon); if (O) return O.ph;                          // plan 2027 : trail puis brevet (objectifs.js)
   const start = mondayOf(parseYmd(c.start)), last = mondayOf(parseYmd(c.goal.date));
   const wi = Math.round((mon - start) / (7 * 864e5)), W = Math.round((last - start) / (7 * 864e5));
   if (+mon === +last) return { wi, block: Math.ceil(W / 4) + 1, wk: 1, deload: true, final: true, kind: 0, test: "test", focus: "Semaine de tests : on mesure le chemin parcouru" };
@@ -253,6 +255,9 @@ function phase(mon, c) {
   const FOC = ["VO2max et seuil long, on consolide", "VO2max et sweet spot", "Seuil long et VO2max", "Base : sweet spot et seuil long"];
   return { wi, block, wk, deload, final: false, kind, test, focus: deload ? (test ? "Semaine allégée + test FTP de 20 min pour mesurer les deux blocs" : nextFinal ? "Semaine allégée avant la semaine de tests" : "Semaine allégée : on récupère, pas de sortie de groupe") : FOC[kind] };
 }
+
+// semaine du plan 2027 (objectifs.js) : null avant son début, après le dernier objectif, ou sans le module
+function objWeek(mon) { try { return window.Objectifs ? Objectifs.week(mon, S.all || [], Date.now()) : null; } catch (e) { console.error(e); return null; } }
 
 // ------------------------------------------------------------------ Construction de la semaine
 function combos(arr, k) { const out = []; const rec = (i, cur) => { if (cur.length === k) { out.push(cur.slice()); return; } for (let j = i; j < arr.length; j++) { cur.push(arr[j]); rec(j + 1, cur); cur.pop(); } }; if (k <= arr.length) rec(0, []); return out; }
@@ -294,6 +299,7 @@ function muscuScore(mo, ko, longS, bikeDays, ph, prev) {
     if (key.has(d - 1)) sc += 10;               // on enchaîne la fatigue, puis récupération
     if (!bikeDays.has(d + 1)) sc += 3;
     if (d === 6) sc -= 2;                        // le lundi suivant sera contraint
+    if (ph.runDay != null && (d === ph.runDay || d === ph.runDay - 1)) sc -= 80;   // longue à pied : ni jambes la veille, ni le matin même
   }
   // pas de muscu le matin qui suit une grosse journée (sortie longue, gros dimanche) : nuit déjà courte et hachée, et un matin de muscu
   // te lève ~1 h plus tôt (Récup, « Après une grosse journée », 10/11/2026)
@@ -327,7 +333,8 @@ function genWeek(mon, c, ctx, fixed) {
   let K = Math.min(n, 2);
   if (n >= 6 && !longS && nMus <= 2 && !(ready.last != null && ready.last < 60) && form.tsb > -10) K = 3;
   const tired = (ready.avg3 != null && ready.avg3 < 45) || form.tsb < -25;
-  if (ph.deload || ph.final) K = Math.min(1, n); else if (tired) K = Math.max(Math.min(1, n), K - 1);
+  if (ph.K != null) K = Math.min(ph.K, tired ? Math.max(0, ph.K - 1) : ph.K, n);   // plan 2027 : au plus une séance dure à vélo
+  else if (ph.deload || ph.final) K = Math.min(1, n); else if (tired) K = Math.max(Math.min(1, n), K - 1);
   const pool = ph.final ? ["test"] : ph.test ? [ph.test] : hasGrp ? GRP_POOL(ph.wi) : POOLS[ph.kind];
   const fixedKeys = slots.filter(s => (s.fixed || s.grp) && isKey(s.t)), Krem = Math.max(0, K - fixedKeys.length);
   const cands = slots.filter(s => !s.fixed && !s.grp && s !== longS && s.dur >= 45);
@@ -350,7 +357,7 @@ function genWeek(mon, c, ctx, fixed) {
   best.ko.keys.filter(s => !s.fixed && !s.grp).sort((a, b) => a.day - b.day).forEach((s, i) => items[s.day].bike.t = (rest.length ? rest : pool)[i % (rest.length || pool.length)]);
   items.forEach(it => { if (!isFixed(it.day) && it.bike && it.bike.t === "test") it.bike.place = "mw"; });  // le test de 20 min se fait sur MyWhoosh
   if (longS && !longS.fixed) { const L = items[longS.day].bike; L.t = "long";
-    if (ph.deload) L.dur = DURS.reduce((a, x) => Math.abs(x - L.dur * .7) < Math.abs(a - L.dur * .7) ? x : a, 150); }  // semaine allégée : sortie longue raccourcie
+    if (ph.deload && !ph.cyc) L.dur = DURS.reduce((a, x) => Math.abs(x - L.dur * .7) < Math.abs(a - L.dur * .7) ? x : a, 150); }  // semaine allégée : sortie longue raccourcie
   best.mo.forEach(x => { if (!isFixed(x.day)) items[x.day].muscu = x.s; });
   if (ctx.mfix) Object.keys(ctx.mfix).forEach(d => { if (isFixed(+d)) return; if (items[d].muscu === ctx.mfix[d]) items[d].mown = 1; else if (ctx.mfix[d] === "none") items[d].mnone = 1; });
   fillEasy(items, ph, tired, best.ko.keys.length, upto);
@@ -397,9 +404,9 @@ const RUN_ALT_ONLY = new Set(["rlong", "rtempo", "rthr", "rvo2", "rhill", "rtest
 const RUN_MODES = ["auto", "reprise", "entretien", "progression"], RUN_SLOTS = ["none", "alt", "add"], RUN_DURS = [20, 30, 40, 45, 50, 60, 75, 90, 105, 120];
 const RPE_RUN = { trot: "2/10, très facile", easy: "3-4/10, tu peux parler", long: "3-4/10, très régulier", tempo: "6/10, soutenu", thr: "7-8/10, dur mais tenable", vo2: "9/10, très dur", strides: "7/10, vite mais relâché" };
 const RZ = [[.78, "#8e8e93"], [.88, "#2e8bff"], [.95, "#3fbf5f"], [1.02, "#ffc21a"], [99, "#ff6a2a"]];   // couleurs des zones d'allure (comme RUN_ZONES de bilan.js)
-const RUN_OWN_DURS = [20, 30, 40, 45, 50, 60, 75, 90, 105, 120, 150];
+const RUN_OWN_DURS = [20, 30, 40, 45, 50, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300];
 // course réglée à la main (planOv), validée : toute durée par pas de 5 min de 20 à 150 (les durées générées, 35 ou 55 min, ne sont pas dans la liste du menu)
-const RUN_OWN = r => !!(r && TYPES[r.t] && TYPES[r.t].sport === "run" && Number.isInteger(r.dur) && r.dur >= 20 && r.dur <= 150 && r.dur % 5 === 0);
+const RUN_OWN = r => !!(r && TYPES[r.t] && TYPES[r.t].sport === "run" && Number.isInteger(r.dur) && r.dur >= 20 && r.dur <= 300 && r.dur % 5 === 0);
 const runMinTotal = n => RUN_MIN * (n >= 2 ? 2 : 1);
 const runTss = (t, dur) => Math.round(dur / 60 * RUN_IF[t] ** 2 * 100);
 const fmtPace = s => { const r = Math.round(s); return `${Math.floor(r / 60)}:${pad(r % 60)}`; };
@@ -702,14 +709,16 @@ function runGate(ctx) {
   if (n && n.hrv > 0 && n.hrvLo > 0 && n.hrv < RUN_GATE.hrv * n.hrvLo) why.push(`VFC à ${Math.round(n.hrv)} ms, sous ta zone normale de ${Math.round(n.hrvLo)} à ${Math.round(n.hrvUp)} ms`);
   return { hard: why.length > 0, rest: r != null && r < RUN_GATE.rest, why: why.join(", ") };
 }
+const nmRun = it => !!(it.run && it.run.st !== "missed");
 function runPlan(out, ctx) {
   const X = window.Reprise && Reprise._, { mon, items, td } = out;
   if (!window.Seances || td > 6 || (X && ymd(mon) < X.START)) return;
   const acts = S.all || [], now = new Date(), F = weekFacts(mon), ftp = profile().ftp, pace = Charge.params().runPace || RUN_PACE0;
-  const L = ladderFor(acts, mon), ov = store2.get("planOv:" + ymd(mon)) || {}, notes = [];
+  const O = objWeek(mon), L = O ? null : ladderFor(acts, mon), ov = store2.get("planOv:" + ymd(mon)) || {}, notes = [];
   // sorties de la semaine (min, de la plus longue à la plus courte) et séance clé
   let durs = [], key = null, keyDur = null;
-  if (L) { durs = L.durs.slice(); if (L.key) { key = L.key; keyDur = L.keyDur; } }
+  if (O) { durs = O.durs.slice(); if (O.key) { key = O.key; keyDur = 45; } }
+  else if (L) { durs = L.durs.slice(); if (L.key) { key = L.key; keyDur = L.keyDur; } }
   else {
     if (X) { const last = X.LADDER.length - 1, cap = X.longCap(acts, Math.min(Date.now(), mon.getTime())); durs = X.LADDER[out.ph.deload ? last - 1 : last].map(m => Math.min(m, cap)).sort((a, b) => b - a); }
     if (!out.ph.deload) key = KEY_AFTER[Math.round(mon.getTime() / (7 * 864e5)) % 2];
@@ -721,15 +730,24 @@ function runPlan(out, ctx) {
     if (durs.length) { let bi = 0; durs.forEach((d, i) => { if (gap(d) < gap(durs[bi]) || (gap(d) === gap(durs[bi]) && d < durs[bi])) bi = i; }); kDur = keyDur ? durs[bi] : want; durs.splice(bi, 1); }
     else kDur = want; }
   // ce qui est fait ou déjà prévu à la main : une course qui ressemble à la séance clé la compte, les autres comptent les sorties les plus proches
-  const left = durs.slice(), take = m => { if (!left.length) return; let bi = 0; left.forEach((x, i) => { if (Math.abs(x - m) < Math.abs(left[bi] - m)) bi = i; }); left.splice(bi, 1); };
+  // la longue de trail n'est comptée que par une vraie longue (75 % de sa durée au moins) : un footing de 55 min ne la remplace pas
+  const longLeft = O && O.long ? !F.some((f, d) => d <= td && f.runs.some(a => a.mt / 60 >= .75 * O.long)) : false; let longSkip = O && O.long ? 1 : 0;
+  const left = durs.filter(x => !(longSkip && x === O.long && longSkip--)), take = m => { if (!left.length) return; let bi = 0; left.forEach((x, i) => { if (Math.abs(x - m) < Math.abs(left[bi] - m)) bi = i; }); left.splice(bi, 1); };
   const e = key ? keyLog().find(x => x.w === ymd(mon)) : null, eD = e ? dayIndex(parseYmd(e.d), mon) : null;
   let keyAct = null, keyOwn = null, doneMin = 0, doneN = 0;
   for (let d = 0; d <= Math.min(td, 6); d++) F[d].runs.forEach(a => { doneMin += a.mt / 60; doneN++;
     const isK = eD != null ? d === eD : RUN_KEY_RE.test(a.n || "") || fastRun(a, pace);
-    if (key && !keyAct && isK) keyAct = { d, a }; else take(a.mt / 60); });
+    if (key && !keyAct && isK && !(O && O.long && a.mt / 60 >= .75 * O.long)) keyAct = { d, a }; else if (!(O && O.long && a.mt / 60 >= .75 * O.long)) take(a.mt / 60); });
   items.forEach(it => { const r = it.run; if (!r || r.st !== "plan" || it.day < Math.max(td, 0)) return;
     if (key && !e && !keyAct && !keyOwn && Seances.KEY.has(r.t)) keyOwn = it; else take(r.dur); });
   const wantKey = !!key && !e && !keyAct && !keyOwn;
+  // plan 2027 : la sortie longue à pied d'abord, le samedi, sinon le dimanche puis vendredi ; jamais un jour de séance dure à vélo ni un matin de forme basse
+  if (longLeft) {
+    const g = out.isCur ? runGate(ctx) : { hard: false }, from0 = td < 0 ? 0 : td + (now.getHours() >= 18 ? 1 : 0);
+    const free0 = [5, 6, 4].filter(d => d >= from0 && !(ov[d] && ov[d].run === 0) && !nmRun(items[d]) && !F[d].runs.length && !(d === td && g.hard) && !(items[d].bike && items[d].bike.st !== "missed" && (TYPES[items[d].bike.t].hard || items[d].bike.t.startsWith("test") || isLong(items[d].bike.t))));
+    if (free0.length) { const d = free0[0]; items[d].run = { t: "rlong", dur: O.long, st: "plan", sug: 1, trail: 1, slot: items[d].bike ? "add" : "alt" }; }
+    else if (from0 <= 6) notes.push(`Sortie longue de ${fmtMin(O.long)} sans place d'ici dimanche : elle saute, sans rattrapage la semaine suivante.`);
+  }
   // drapeaux de chaque jour (-1 = dimanche d'avant, 7 = lundi suivant)
   const P = ctx.prev || {}, nm = x => x && x.st !== "missed", sunK = ymd(addDays(mon, -1)), sunA = acts.filter(a => a.d.slice(0, 10) === sunK);
   const fl = d => {
@@ -739,7 +757,7 @@ function runPlan(out, ctx) {
         run: sunA.some(a => Charge.RUN_TYPES.has(a.t) && isTraining(a)), hardR: sunA.some(a => Charge.RUN_TYPES.has(a.t) && (fastRun(a, pace) || RUN_KEY_RE.test(a.n || ""))) }; }
     const it = items[d], b = nm(it.bike) ? it.bike : null, R = F[d].rides, rh = R.reduce((s, a) => s + a.mt, 0) / 3600;
     const hardBike = !!(b && (isKey(b.t) || b.t === "grp" || b.t.startsWith("test"))) || R.some(a => hardRide(a, ftp));
-    const big = !!(b && (isLong(b.t) || b.t === "grp")) || rh >= RUN_BIG_H || (d <= td && (R.length + F[d].runs.length) > 0 && Charge.dayLoad(addDays(mon, d)) >= BIG_DAY.load);
+    const big = !!(items[d].run && items[d].run.trail && items[d].run.st !== "missed") || F[d].runs.some(a => a.mt >= 5400) || !!(b && (isLong(b.t) || b.t === "grp")) || rh >= RUN_BIG_H || (d <= td && (R.length + F[d].runs.length) > 0 && Charge.dayLoad(addDays(mon, d)) >= BIG_DAY.load);
     return { hardBike, big, legs: !!(it.muscu && it.muscu.s === "legs" && nm(it.muscu)), rest: !!(b && b.rest), bike: !!b, run: F[d].runs.length > 0 || !!nm(it.run),
       hardR: F[d].runs.some(a => fastRun(a, pace) || RUN_KEY_RE.test(a.n || "")) || !!(nm(it.run) && TYPES[it.run.t].hard) };
   };
@@ -751,14 +769,15 @@ function runPlan(out, ctx) {
   // séance clé : jours possibles, et « idéal » = pas de séance dure du vélo la veille ni de jour dur le lendemain
   const okKey = (d, light) => !hard(d) && !f[d - 1].big && !f[d - 1].legs && !f[d - 1].hardR && (light || !f[d - 1].rest) && !(d === td && gate.hard);
   const ideal = d => !f[d - 1].hardBike && !hard(d + 1);
-  const keySc = (d, light) => (f[d].bike ? -3 : 3) - .5 * d - (f[d - 1].hardBike ? (light ? 5 : 20) : 0) - (hard(d + 1) ? (light ? 4 : 15) : 0);
+  const eve = d => O && O.long && items[d + 1] && items[d + 1].run && items[d + 1].run.trail;   // veille de la sortie longue de trail
+  const keySc = (d, light) => (f[d].bike ? -3 : 3) - .5 * d - (O && O.long >= 150 && d === 0 ? 12 : 0) - (eve(d) ? 25 : 0) - (f[d - 1].hardBike ? (light ? 5 : 20) : 0) - (hard(d + 1) ? (light ? 4 : 15) : 0);
   let kt = wantKey ? key : null, light = kt ? keyLight(kt, k) : false, down = null;
   let kc = kt ? free.filter(d => okKey(d, light)) : [];
   if (kt && !kc.length && !light) { const c2 = free.filter(d => okKey(d, true)); if (c2.length) { down = kt; kt = "rstrides"; light = true; kc = c2; } }
   // footings : jamais le jour d'une grosse journée ni d'un repos imposé ; pas deux jours de suite en début de reprise
   const split = !!(L && L.split), fixed = [-1, 0, 1, 2, 3, 4, 5, 6].filter(d => f[d].run);
   const tired = d => (f[d - 1].big ? 1 : 0) + (d === td && gate.hard ? 1 : 0);   // lendemain de grosse journée, forme basse ce matin : footing court seulement
-  const footSc = d => (f[d].bike ? (f[d].hardBike ? -6 : -1) : 2) - (f[d].legs ? 4 : 0) - 2 * tired(d) - .1 * d;
+  const footSc = d => (eve(d) ? -3 : 0) + (O && O.long && d === 6 ? -4 : 0) + (f[d].bike ? (f[d].hardBike ? -6 : -1) : 2) - (f[d].legs ? 4 : 0) - 2 * tired(d) - .1 * d;
   const fc = free.filter(d => !f[d].big && !f[d].rest);
   let best = null;
   (kc.length ? kc : [null]).forEach(kd => { const av = fc.filter(d => d !== kd);
@@ -775,7 +794,7 @@ function runPlan(out, ctx) {
   if (best) { kd = best.kd;
     if (kd != null) put(kd, kt, kDur, { key: 1, ...(kt === key && k != null ? { k } : {}), ...(light || ideal(kd) ? {} : { loose: 1 }) });
     // durées : les plus longues sur les jours sans vélo, puis le week-end
-    const room = d => (f[d].bike ? 0 : 2) + (d >= 5 ? 1 : 0) - 4 * tired(d);
+    const room = d => (eve(d) ? -6 : 0) + (O && O.long >= 150 && d === 0 ? -3 : 0) + (f[d].bike ? 0 : 2) + (d >= 5 ? 1 : 0) - 4 * tired(d);
     best.ds.slice().sort((a, b) => room(b) - room(a) || a - b).forEach((d, i) => put(d, "rfoot", left[i])); }
   const placed = best ? best.ds.length : 0, unplaced = left.slice(placed);
   // pourquoi pas aujourd'hui, pourquoi moins de sorties
@@ -788,11 +807,13 @@ function runPlan(out, ctx) {
   if (down) notes.push(`Pas de jour pour ${TYPES[down].l.toLowerCase()} sans enchaîner avec une séance dure : footing + lignes droites à la place, presque sans fatigue.`);
   if (wantKey && kd == null) notes.push(free.length ? "Plus de jour possible pour la séance clé d'ici dimanche sans enchaîner avec une séance dure : elle saute cette semaine." : "Plus de jour pour la séance clé cette semaine.");
   if (unplaced.length) notes.push(`${unplaced.length > 1 ? `${unplaced.length} sorties` : "Une sortie"} de ${unplaced.join(", ")} min sans place d'ici dimanche${split ? " (pas deux jours de course de suite en début de reprise)" : ""} : ${unplaced.length > 1 ? "elles sautent" : "elle saute"}, sans rattrapage.`);
+  if (O && O.race) notes.unshift(`${DAYN[(new Date(O.race.date + "T12:00:00").getDay() + 6) % 7]} : ${O.race.name}, ${O.race.km} km. Rien d'autre ne compte cette semaine.`);
+  if (O && O.capped) notes.push("Durées ramenées à ce que tu as couru récemment : pas plus de 10 % au-dessus de ta plus longue sortie des 30 derniers jours.");
   const cat = d => ideal(d) ? 0 : 1;
-  out.runPlan = { L, k: L ? L.k : null, T: durs.reduce((a, x) => a + x, 0) + (kDur || 0), doneMin: Math.round(doneMin), doneN, gate, todayWhy, todayNo, notes, unplaced, split,
+  out.runPlan = { L, k: L ? L.k : null, O, T: durs.reduce((a, x) => a + x, 0) + (kDur || 0), doneMin: Math.round(doneMin), doneN, gate, todayWhy, todayNo, notes, unplaced, split,
     hd: [0, 1, 2, 3, 4, 5, 6].filter(hard), skipped,
     key: key ? { t: kt || key, base: key, k, dur: kDur, d: kd, light, down, days: kd != null ? [kd].concat(kc.filter(d => d > kd && cat(d) <= cat(kd))) : [], loose: kd != null && !light && !ideal(kd),
-      done: e ? { d: e.d, ok: e.ok } : null, act: keyAct, own: keyOwn ? keyOwn.day : null } : null };
+      done: e ? { d: e.d, ok: e.ok, t: e.t } : null, act: keyAct, own: keyOwn ? keyOwn.day : null } : null };
 }
 // semaine ajustée + courses proposées (production seulement : ctx.sugRuns)
 function effective(mon, c, ctx) {
@@ -1130,6 +1151,7 @@ function renderHead(prof, form, ready, ph, c) {
   const ftp0 = (prof.ftpHist && prof.ftpHist.length ? prof.ftpHist[0][1] : prof.ftp) || prof.ftp;
   const need = G.ftp - prof.ftp, perW = need / weeksLeft;
   const vo2 = prof.vo2 && prof.vo2.length ? prof.vo2[prof.vo2.length - 1][1] : null, vo2first = prof.vo2 && prof.vo2.length ? prof.vo2[0][1] : null;
+  const over = ymd(new Date()) > G.date, plan27 = !!(window.Objectifs && Objectifs.next().length);   // objectif daté passé : le plan suit les objectifs 2027
   const pct = (v, a, b) => clamp((v - a) / (b - a || 1) * 100, 0, 100);
   const verdict = need <= 0 ? "objectif atteint" : perW <= 1.2 ? "rythme réaliste" : perW <= 2.5 ? "ambitieux mais jouable" : "très ambitieux";
   const r = ready.today ?? ready.last, rc = r == null ? "var(--muted)" : r >= 75 ? "var(--good)" : r >= 55 ? "var(--info)" : r >= 40 ? "var(--warn)" : "var(--bad)";
@@ -1140,13 +1162,13 @@ function renderHead(prof, form, ready, ph, c) {
     <div class="gc">
       <div class="g"><div class="gl">FTP <small>· touche le chiffre pour la changer</small></div><div class="gv"><input id="pFtp" type="number" min="80" max="600" step="1" value="${prof.ftp}" aria-label="FTP en watts" title="Changer ta FTP" style="width:${String(prof.ftp).length * .46 + .08}em"><span>W</span><span class="arrow">→ ${G.ftp} W</span></div>
         <div class="pbar"><div style="width:${pct(prof.ftp, Math.min(ftp0, prof.ftp) - 20, G.ftp)}%"></div></div>
-        <div class="gs">${need > 0 ? `encore <b>+${need} W</b> en ${weeksLeft} semaines, soit +${perW.toFixed(1).replace(".", ",")} W/sem · ${verdict}` : "objectif atteint"} · source : ${prof.ftpSrc}${prof.det && prof.det.ftp > prof.ftp ? ` · <b>détectée : ${prof.det.ftp} W</b> (${prof.det.l} à ${prof.det.w} W)` : ""}</div></div>
+        <div class="gs">${over ? `visé pour le ${until} : ${need > 0 ? `il manquait ${need} W` : "atteint"}` : need > 0 ? `encore <b>+${need} W</b> en ${weeksLeft} semaine${weeksLeft > 1 ? "s" : ""}, soit +${perW.toFixed(1).replace(".", ",")} W/sem · ${verdict}` : "objectif atteint"} · source : ${prof.ftpSrc}${prof.det && prof.det.ftp > prof.ftp ? ` · <b>détectée : ${prof.det.ftp} W</b> (${prof.det.l} à ${prof.det.w} W)` : ""}</div></div>
       <div class="g"><div class="gl">VO2max (Garmin)</div><div class="gv"><b>${vo2 != null ? String(vo2).replace(".", ",") : "–"}</b><span class="arrow">→ ${String(G.vo2).replace(".", ",")}</span></div>
         <div class="pbar"><div style="width:${vo2 != null ? pct(vo2, Math.min(vo2first || vo2, vo2) - 3, G.vo2) : 0}%"></div></div>
         <div class="gs">${vo2 != null ? `${vo2first != null && vo2first !== vo2 ? `${vo2 > vo2first ? "+" : ""}${(vo2 - vo2first).toFixed(1).replace(".", ",")} depuis janvier · ` : ""}encore ${Math.max(0, G.vo2 - vo2).toFixed(1).replace(".", ",")} à prendre` : "pas encore de valeur Garmin"}</div></div>
     </div>
     <div class="gedit">${PS.goalEdit ? `<form id="pGoalF"><label>FTP visée <input type="number" id="gFtp" min="100" max="600" value="${G.ftp}"> W</label><label>VO2max visée <input type="number" id="gVo2" min="30" max="90" step="0.5" value="${G.vo2}"></label><label>Pour le <input type="date" id="gDate" value="${G.date}" min="${ymd(addDays(new Date(), 14))}"></label><button class="btn2 primary">Enregistrer</button><button type="button" class="btn2 ghost" id="gCancel">Annuler</button></form>`
-      : `<span>Objectif au ${until}</span><button class="lnk" id="gEdit">Modifier</button>`}</div>
+      : `<span>${over ? `Objectif du ${until} terminé${plan27 ? " : le plan suit tes objectifs 2027, la FTP se reteste en semaine allégée" : ""}` : `Objectif au ${until}`}</span><button class="lnk" id="gEdit">Modifier</button>`}</div>
   </section>`;
   const formH = `<section class="card span12 formc">
     <div class="formrow">
@@ -1154,7 +1176,7 @@ function renderHead(prof, form, ready, ph, c) {
       <div class="fi"><div class="l">Forme (fraîcheur)</div><div class="v">${form.tsb >= 0 ? "+" : ""}${Math.round(form.tsb)}</div><div class="s">${tsbTxt} · fond ${Math.round(form.ctl)} / fatigue ${Math.round(form.atl)}</div></div>
       <div class="fi"><div class="l">7 derniers jours</div><div class="v">${Math.round(form.km7)}<small> km</small></div><div class="s">${form.n7} séance${form.n7 > 1 ? "s" : ""}${form.c7 ? ` + ${form.c7} trajet${form.c7 > 1 ? "s" : ""}` : ""} · ${form.h7.toFixed(1).replace(".", ",")} h</div></div>
       <div class="fi"><div class="l">Dernière séance dure</div><div class="v sm">${form.lastHard == null ? "–" : form.lastHard === 0 ? "aujourd'hui" : form.lastHard === 1 ? "hier" : `il y a ${form.lastHard} j`}</div><div class="s">intensité ou effet aérobie élevé</div></div>
-      <div class="fi wide"><div class="l">Cycle d'entraînement</div><div class="v sm">${ph.final ? "Semaine finale" : ph.out ? "Hors plan" : `Bloc ${ph.block} · semaine ${ph.wk}/4`}${ph.deload && !ph.final ? " (allégée)" : ""}</div><div class="s">${esc(ph.focus)}</div></div>
+      <div class="fi wide"><div class="l">Cycle d'entraînement</div><div class="v sm">${ph.cyc ? ph.cyc : (ph.final ? "Semaine finale" : ph.out ? "Hors plan" : `Bloc ${ph.block} · semaine ${ph.wk}/4`) + (ph.deload && !ph.final ? " (allégée)" : "")}</div><div class="s">${esc(ph.focus)}</div></div>
     </div>
   </section>`;
   return { goal: goalH, form: formH };
@@ -1308,9 +1330,9 @@ function runAnswer(W) {
   else if (K && K.own != null) out.push(`Séance clé : ta course de ${dl(K.own)} en tient lieu.`);
   // autres courses à venir : footings proposés et courses fixées à la main
   const foot = W.items.filter(it => it.run && it.run.st === "plan" && !it.run.key && it !== t && (!cur || it.day > W.td));
-  if (foot.length) out.push(`${foot.every(it => it.run.sug) ? "Footings" : "Courses"} : ${foot.map(it => `${when(it.day)} ${it.run.t === "rfoot" ? `${it.run.dur} min` : esc(it.run.w.title)}${it.run.sug ? "" : " (fixée)"}`).join(", ")}.`);
+  if (foot.length) out.push(`${foot.every(it => it.run.sug && it.run.t === "rfoot") ? "Footings" : "Courses"} : ${foot.map(it => `${when(it.day)} ${it.run.t === "rfoot" ? `${it.run.dur} min` : esc(it.run.w.title)}${it.run.sug ? "" : " (fixée)"}`).join(", ")}.`);
   if (!out.length) out.push(W.isCur && R.doneN ? "Rien d'autre à faire cette semaine." : "Pas de course à proposer cette semaine.");
-  const head = R.L ? `Palier ${R.L.k + 1} sur ${R.L.of} de ta reprise${R.L.light ? ", semaine allégée" : ""}` : "Entretien";
+  const head = R.O ? R.O.ph.cyc : R.L ? `Palier ${R.L.k + 1} sur ${R.L.of} de ta reprise${R.L.light ? ", semaine allégée" : ""}` : "Entretien";
   out.push(`${head} : ${fmtMin(R.T)} de course${W.isCur ? R.doneN ? `, ${fmtMin(R.doneMin)} faits` : ", rien de fait encore" : ""}.`);
   return out.join(" ");
 }
@@ -1350,7 +1372,7 @@ function renderWeek(W, prof, mode = "all") {
   const plannedT = W.items.reduce((s, it) => s + (B && it.bike && it.bike.st !== "missed" ? it.bike.w.tss : 0) + (R && it.run && it.run.st !== "missed" ? it.run.w.tss : 0), 0);
   const RI = mode === "all" && W.runInfo, runNote = RI ? `<p class="pnote runnote">${RI.n ? `Course : ${RI.n} séance${RI.n > 1 ? "s" : ""}, ${fmtMin(RI.min)} au total (cible ${fmtMin(RI.T)}), mode ${RI.mode}${RI.auto ? " choisi automatiquement" : ""}.` : RI.notes.length ? "" : "Course : aucune séance cette semaine."}${RI.notes.map(x => " " + esc(x)).join("")}</p>` : "";
   const doneT = Math.round((S.all || []).filter(a => { const k = dayIndex(a.dt, W.mon); return k >= 0 && k <= 6 && (mode === "all" || (mode === "run") === Charge.RUN_TYPES.has(a.t)); }).reduce((s, a) => s + Charge.tssOf(a), 0));
-  const cyc = ph.final ? "Semaine finale" : ph.out ? "Hors plan" : `Bloc ${ph.block} · semaine ${ph.wk}/4${ph.deload ? " (allégée)" : ""}`;
+  const cyc = ph.cyc ? ph.cyc : ph.final ? "Semaine finale" : ph.out ? "Hors plan" : `Bloc ${ph.block} · semaine ${ph.wk}/4${ph.deload ? " (allégée)" : ""}`;
   const sel = `<span class="wsel"><button class="chip" data-w="0" aria-pressed="${+W.mon === +thisMon}">Cette semaine</button><button class="chip" data-w="7" aria-pressed="${+W.mon === +addDays(thisMon, 7)}">Semaine prochaine</button></span>`;
   if (mode === "run") {
     const R = W.runPlan, runs = W.items.filter(it => it.run && it.run.st !== "missed"), doneN = W.items.filter(it => it.run && it.run.st === "done").length + W.items.reduce((n, it) => n + it.extra.filter(a => Charge.RUN_TYPES.has(a.t)).length, 0);
@@ -1384,7 +1406,7 @@ function habitsNote(W) {
   const list = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} et ${a[a.length - 1]}`;
   const span = ds => ds.length >= 3 && ds.every((d, i) => !i || d === ds[i - 1] + 1) ? `du ${dn(ds[0])} au ${dn(ds[ds.length - 1])}` : list(ds.map(dn));
   const bike = A.bike.map(d => `${dn(d)} (${fmtMin(A.days[d].dur)}${A.days[d].bike === "mw" ? "" : ", dehors s'il fait beau"})`), mus = A.days.map((x, d) => x.muscu ? d : null).filter(d => d != null);
-  return `<p class="pnote">Ta semaine type, déduite de tes ${A.weeks} dernières semaines (vacances et semaines blessé ignorées) : vélo ${list(bike)}${mus.length ? ` ; muscu le matin ${span(mus)}` : ""}. Durées au plus, recalculées chaque lundi ; chaque jour, le Plan suit ce que tu as vraiment fait (séance ratée, sortie imprévue, grosse journée, récup basse).</p>`;
+  return `<p class="pnote">Ta semaine type, déduite de tes ${A.weeks} dernières semaines (vacances et semaines blessé ignorées) : vélo ${list(bike)}${mus.length ? ` ; muscu le matin ${span(mus)}` : ""}${W.ph.cyc ? `, adapté cette semaine à ta préparation (${W.ph.cyc})` : ""}. Durées au plus, recalculées chaque lundi ; chaque jour, le Plan suit ce que tu as vraiment fait (séance ratée, sortie imprévue, grosse journée, récup basse).</p>`;
 }
 
 // ------------------------------------------------------------------ Charge conseillée du jour
@@ -1399,12 +1421,14 @@ function renderToday(form, ready, W) {
   const done = Math.round((S.all || []).filter(a => a.d.slice(0, 10) === today).reduce((s, a) => s + Charge.tssOf(a), 0));
   const it = W.td >= 0 && W.td < 7 ? W.items[W.td] : null, pb = it && it.bike && it.bike.st === "plan" ? it.bike : null, pr = it && it.run && it.run.st === "plan" ? it.run : null;
   const ps = pb || pr, planned = (pb ? pb.w.tss : 0) + (pr ? pr.w.tss : 0);   // séance du soir (ou course) : la phrase parle de la première
+  const both = pb && pr, what = both ? `Tes séances prévues (« ${esc(pb.w.title)} » et « ${esc(pr.w.title)} », ≈ ${planned} à elles deux)` : ps ? `Ta séance prévue (« ${esc(ps.w.title)} », ≈ ${planned})` : "";
+  const addMin = Math.round((L.lo - done - planned) / 50 * 60 / 5) * 5, soft = pb && !TYPES[pb.t].hard && !pb.t.startsWith("test") && !pb.rest && pb.t !== "rec";   // on n'allonge que de l'endurance, jamais un test ni une séance dure
   const max = Math.max(L.hi * 1.4, done + planned + 10, 60), X = v => Math.min(100, v / max * 100);
   let msg;
   if (L.r != null && L.r < 35) msg = "Récupération très basse : repos, ou 30 à 45 min très faciles.";
-  else if (ps && done + planned > L.hi * 1.1) msg = `Ta séance prévue (« ${esc(ps.w.title)} », ≈ ${planned}) dépasse la cible : raccourcis-la si tu te sens lourd.`;
-  else if (ps && done + planned < L.lo) msg = `Ta séance prévue est en dessous : tu peux l'allonger d'environ ${Math.round((L.lo - done - planned) / 50 * 60 / 5) * 5} min en endurance.`;
-  else if (ps) msg = `Ta séance prévue (« ${esc(ps.w.title)} », ≈ ${planned}) est dans la cible.`;
+  else if (ps && done + planned > L.hi * 1.1) msg = `${what} ${both ? "dépassent" : "dépasse"} la cible : ${both ? "raccourcis le plus facile des deux" : "raccourcis-la"} si tu te sens lourd.`;
+  else if (ps && done + planned < L.lo) msg = soft && addMin >= 10 ? `${what} ${both ? "sont" : "est"} en dessous de la cible : tu peux allonger le vélo d'environ ${addMin} min en endurance.` : `${what} ${both ? "suffisent" : "suffit"} pour aujourd'hui : rien à ajouter.`;
+  else if (ps) msg = `${what} ${both ? "sont" : "est"} dans la cible.`;
   else if (done >= L.lo) msg = done > L.hi ? "Tu as déjà dépassé la cible du jour : récupère." : "Cible du jour atteinte avec ce que tu as déjà fait.";
   else { const mid = (L.lo + L.hi) / 2 - done; msg = `Pas de séance prévue : environ ${Math.round(mid / 50 * 60 / 5) * 5} min d'endurance si tu as envie de rouler.`; }
   return `<section class="card span6 today"><h2>Charge conseillée <small>${L.r != null ? `récup ${L.r}/100` : "sans donnée de récup"} · forme ${form.tsb >= 0 ? "+" : ""}${Math.round(form.tsb)}</small></h2>
@@ -1440,7 +1464,7 @@ function withWorkouts(W) {
   const thr = W.items.some(it => it.run) ? Charge.params().runPace : null, RK = thr ? runKeyCtx() : {};
   W.items.forEach(it => { if (it.bike) { it.bike.w = build(it.bike.t, it.bike.dur, { ...W.ph, date: it.date, k: it.bike.k, wu: it.bike.wu });
       if (it.bike.rest) it.bike.w = { ...it.bike.w, title: "Repos (ou 45 min très faciles)", goal: "Lendemain de grosse journée : repos. Si tu as vraiment envie de rouler, 45 min très faciles, sans forcer, puis récupère (sommeil, glucides, protéines)." }; }
-    if (it.run) it.run.w = buildRun(it.run.t, it.run.dur, thr, { ...RK, ...(it.run.flat ? { flat: 1 } : {}), k: LAD(it.run.t) ? (Number.isInteger(it.run.k) && it.run.k < LAD(it.run.t).length ? it.run.k : palFor(it.run.t, it.date)) : null }); });
+    if (it.run) it.run.w = (w => it.run.trail && it.run.t === "rlong" ? Objectifs.longWork(w, it.run.dur) : w)(buildRun(it.run.t, it.run.dur, thr, { ...RK, ...(it.run.flat ? { flat: 1 } : {}), k: LAD(it.run.t) ? (Number.isInteger(it.run.k) && it.run.k < LAD(it.run.t).length ? it.run.k : palFor(it.run.t, it.date)) : null })); });
   return W;
 }
 // Proposition de séances fondatrices (page de conception, privée) : lien seulement, rien n'est appliqué au plan
@@ -1464,6 +1488,7 @@ function renderProgram() {
     <ul class="pgbars">${Object.keys(STEPS).map(bar).join("")}</ul>
     <details class="pgall"${PS.pgAll ? " open" : ""}><summary>Voir tous les paliers</summary><ul class="pgl">${Object.keys(STEPS).map(row).join("")}</ul></details>${renderDesign()}</section>`;
 }
+const objCard = () => { try { return window.Objectifs ? Objectifs.card(S.all || [], Date.now(), !!PS.objEdit) : ""; } catch (e) { console.error(e); return ""; } };
 function render() {
   const box = $("plan"); if (!box) return;
   if (!store2.get("planSince")) store2.set("planSince", ymd(new Date()));
@@ -1471,6 +1496,7 @@ function render() {
   if (!PS.mon || PS.mon < cur) PS.mon = weekTarget();
   const Wc = withWorkouts(effective(cur, cfgFor(cur), ctxFor(cur, form, ready)));
   const W = +PS.mon === +cur ? Wc : withWorkouts(effective(PS.mon, cfgFor(PS.mon), ctxFor(PS.mon, form, ready)));
+  fixKeyLog();
   PS.W = W; PS.Wc = Wc; PS.KW = keyWeeks(Wc); offerWatch(PS.KW);
   if (window.Seances) Seances.loadState(() => { if (Nav.curTab() === "plan" && PS.W) render(); });
   if (!$("pTop")) box.innerHTML = `<nav class="psum psub" aria-label="Partie du plan">${SUBS.map(([id, l]) => `<button class="chip" data-sub="${id}">${l}</button>`).join("")}</nav>
@@ -1479,8 +1505,8 @@ function render() {
   box.querySelectorAll("[data-sub]").forEach(b => b.setAttribute("aria-pressed", b.dataset.sub === sub));
   const H = renderHead(prof, form, ready, W.ph, c);
   $("pTop").innerHTML = sub === "velo" ? `${H.goal}${renderWeek(W, prof, "bike")}${renderProgram()}${H.form}`
-    : sub === "cap" ? `${renderRunHead()}${renderWeek(W, prof, "run")}${renderKey(Wc, PS.KW)}${window.Reprise ? Reprise.html({ acts: S.all, items: Wc.items, now: Date.now() }) : ""}${window.Course && Course.renderThr ? `<section class="card span12 thrc" id="pThr"><h2>Ton allure seuil <small>d'où elle vient, et la changer</small></h2><div id="pThrBody"></div></section>` : ""}`
-    : `${renderDay(Wc, ready)}${renderToday(form, ready, Wc)}${renderWeek(W, prof, "all")}`;
+    : sub === "cap" ? `${objWeek(cur) ? objCard() : ""}${renderRunHead()}${renderWeek(W, prof, "run")}${renderKey(Wc, PS.KW)}${window.Reprise && !objWeek(cur) ? Reprise.html({ acts: S.all, items: Wc.items, now: Date.now() }) : ""}${window.Course && Course.renderThr ? `<section class="card span12 thrc" id="pThr"><h2>Ton allure seuil <small>d'où elle vient, et la changer</small></h2><div id="pThrBody"></div></section>` : ""}`
+    : `${renderDay(Wc, ready)}${renderToday(form, ready, Wc)}${renderWeek(W, prof, "all")}${objCard()}`;
   renderAna(c, prof, sub);
   bind(c, prof);
   if (sub === "cap" && $("pThrBody")) Course.renderThr($("pThrBody"), () => render());
@@ -1512,9 +1538,27 @@ function renderRunHead() {
 // Faite = validée (« Réussie / À refaire », keyLog synchronisé, + palLog pour le palier) ou suivie sur la montre (data/montre.json).
 const KEY_AFTER = ["rthr", "rvo2"];                       // après la reprise, une semaine sur deux
 const keyLog = () => { const L = store2.get("keyLog"); return Array.isArray(L) ? L.filter(x => x && /^\d{4}-\d\d-\d\d$/.test(x.w) && /^\d{4}-\d\d-\d\d$/.test(x.d) && TYPES[x.t]) : []; };
-function setKeyLog(w, t, d, ok) {
+// type et palier d'une course faite, lus dans son nom (« Rennes - VO2max #1 · 3×3' piste ») ; null si le nom ne dit rien (course rapide sans titre)
+const RUN_NAME = [["rvo2", /vo2|30\s?\/\s?15|30\s?\/\s?30/i], ["rhill", /c[ôo]tes?\b/i], ["rstrides", /lignes droites/i], ["rtempo", /allure semi/i], ["rtest", /test.*seuil/i], ["rthr", /seuil/i]];
+function runNameOf(a) {
+  const n = (a && a.n) || "", r = RUN_NAME.find(([, re]) => re.test(n)); if (!r) return null;
+  const m = /#(\d{1,2})/.exec(n), k = m ? +m[1] - 1 : null;
+  return { t: r[0], k: k != null && LAD(r[0]) && k >= 0 && k < LAD(r[0]).length ? k : null };
+}
+// Validations enregistrées sous le mauvais type (avant le 22/12/2026, une VO2max faite la semaine des côtes validait un palier de côtes) :
+// remises sur le type réellement couru, d'après le nom de l'activité. Sans effet quand tout est juste.
+function fixKeyLog() {
+  const acts = S.all || []; if (!acts.length) return;
+  const L = keyLog(); let ch = false;
+  L.forEach(e => { const real = acts.filter(a => Charge.RUN_TYPES.has(a.t) && a.d.slice(0, 10) === e.d).map(runNameOf).find(Boolean); if (!real || real.t === e.t) return;
+    if (LAD(e.t)) setPal(e.d, e.t, 0, null);
+    if (LAD(real.t) && e.ok != null) setPal(e.d, real.t, real.k != null ? real.k : palFor(real.t, parseYmd(e.d)), e.ok);
+    e.t = real.t; ch = true; });
+  if (ch) store2.set("keyLog", L);
+}
+function setKeyLog(w, t, d, ok, k0 = null) {
   const L = keyLog().filter(x => x.w !== w); if (ok != null) L.push({ w, t, d, ok }); store2.set("keyLog", L.sort((a, b) => a.w < b.w ? -1 : 1).slice(-30));
-  if (LAD(t)) { const k = palFor(t, parseYmd(d)); setPal(d, t, k, ok); }
+  if (LAD(t)) setPal(d, t, k0 != null ? k0 : palFor(t, parseYmd(d)), ok);
 }
 // séance clé passée à la main pour une semaine (demande de Nathan du 26/11/2026) : lundis, synchronisés ; la semaine n'en a plus, la montre la retire
 const keySkip = () => { const L = store2.get("keySkip"); return Array.isArray(L) ? L.filter(x => /^\d{4}-\d\d-\d\d$/.test(x)) : []; };
@@ -1522,13 +1566,16 @@ function setKeySkip(mon, on) { const L = keySkip().filter(x => x !== mon); if (o
 function weekKey(W) {
   const R = W && W.runPlan, K = R && R.key;
   if (!window.Seances || !K) return null;
-  const mon = W.mon, wk = d => ymd(addDays(mon, d)), it = K.d != null ? W.items[K.d] : null, t = K.done || K.act || K.own != null ? K.base : K.t;
-  const w = it && it.run && it.run.w ? it.run.w : buildRun(t, K.dur, Charge.params().runPace, { ...runKeyCtx(), k: t === K.base ? K.k : null });
-  const why = d => { const x = W.items[d], b = x.bike; return b && b.rest ? "repos après une grosse journée" : b && (isKey(b.t) || b.t === "grp" || b.t.startsWith("test")) ? b.w.title.split(" · ")[0].toLowerCase() : b && isLong(b.t) ? "sortie longue" : x.muscu && x.muscu.s === "legs" ? "jambes" : "grosse séance faite"; };
-  const near = TYPES[t].hard, avoid = R.hd.length ? `Jours durs de ta semaine : ${R.hd.map(d => `${DAYN[d].toLowerCase()} (${why(d)})`).join(", ")}${near ? " : la séance clé n'y va pas, ni le lendemain." : " : la séance clé n'y va pas."}` : "";
+  const mon = W.mon, wk = d => ymd(addDays(mon, d)), it = K.d != null ? W.items[K.d] : null;
   // course qui a servi de séance clé (reconnue à son nom ou à son allure), sinon la dernière de la semaine : « Réussie / À refaire »
   const F = weekFacts(mon), rs = F.flatMap((f, d) => f.runs.map(a => ({ a, d }))), A = K.act || (rs.length ? rs[rs.length - 1] : null);
-  return { mon: ymd(mon), t, base: K.base, k: t === K.base ? K.k : null, dur: K.dur, w, d: K.d != null ? wk(K.d) : null, days: K.days.map(wk), loose: K.loose, down: K.down, avoid, why: R.todayWhy ? `${R.todayNo} aujourd'hui : ${R.todayWhy}` : "",
+  // ce qui a été couru fait foi, pas ce qui était prévu : une VO2max faite à la place des côtes valide (ou non) un palier de VO2max
+  const real = K.done ? { t: K.done.t, k: null } : K.act ? runNameOf(K.act.a) : null, swap = !!(real && TYPES[real.t] && real.t !== K.base);
+  const t = swap ? real.t : K.done || K.act || K.own != null ? K.base : K.t, kk = swap ? real.k : null;
+  const w = !swap && it && it.run && it.run.w ? it.run.w : buildRun(t, swap && LAD(t) ? Seances.fullMin(t, kk ?? palFor(t, parseYmd(K.done ? K.done.d : wk(K.act.d)))) : K.dur, Charge.params().runPace, { ...runKeyCtx(), k: swap ? kk ?? (LAD(t) ? palFor(t, parseYmd(K.done ? K.done.d : wk(K.act.d))) : null) : t === K.base ? K.k : null });
+  const why = d => { const x = W.items[d], b = x.bike; return b && b.rest ? "repos après une grosse journée" : b && (isKey(b.t) || b.t === "grp" || b.t.startsWith("test")) ? b.w.title.split(" · ")[0].toLowerCase() : b && isLong(b.t) ? "sortie longue" : x.muscu && x.muscu.s === "legs" ? "jambes" : "grosse séance faite"; };
+  const near = TYPES[t].hard, avoid = R.hd.length ? `Jours durs de ta semaine : ${R.hd.map(d => `${DAYN[d].toLowerCase()} (${why(d)})`).join(", ")}${near ? " : la séance clé n'y va pas, ni le lendemain." : " : la séance clé n'y va pas."}` : "";
+  return { pk: kk, swap: swap ? TYPES[K.base].l : null, sure: !K.act || !!real, mon: ymd(mon), t, base: K.base, k: t === K.base ? K.k : null, dur: K.dur, w, d: K.d != null ? wk(K.d) : null, days: K.days.map(wk), loose: K.loose, down: K.down, avoid, why: R.todayWhy ? `${R.todayNo} aujourd'hui : ${R.todayWhy}` : "",
     done: K.done, act: !!K.act, own: K.own != null ? wk(K.own) : null, run: A ? { d: wk(A.d), label: `${A.a.n ? A.a.n.replace(/^.* - /, "") + ", " : ""}${DAYN[A.d].toLowerCase()}, ${nf(A.a.km, 1)} km` } : null };
 }
 // séances clés de la semaine en cours et de la suivante (aperçu), déposées pour la montre
@@ -1547,7 +1594,7 @@ function offerWatch(KW) {
 }
 function renderKey(Wc, KW) {
   if (!window.Seances) return "";
-  const L = ladderFor(S.all || [], Wc.mon), X = window.Reprise && Reprise._, RK = runKeyCtx(), pr = (window.Recup && Recup.data && Recup.data.profile) || {};
+  const L = objWeek(Wc.mon) ? null : ladderFor(S.all || [], Wc.mon), X = window.Reprise && Reprise._, RK = runKeyCtx(), pr = (window.Recup && Recup.data && Recup.data.profile) || {};
   const pal = {}, palDone = {}; ["rthr", "rhill", "rvo2"].forEach(t => { pal[t] = palFor(t, addDays(new Date(), 1)); palDone[t] = new Set(palLog().filter(x => x.t === t && x.ok).map(x => x.k)); });
   const tests = window.Course && Course._.testsGet ? Course._.testsGet() : [], sk = keySkip(), nm = ymd(addDays(Wc.mon, 7));
   return Seances.cardHtml({ P: RK.P, key: KW.cur, next: KW.next, skip: { cur: sk.includes(ymd(Wc.mon)) ? ymd(Wc.mon) : null, next: sk.includes(nm) ? nm : null }, pal, palDone, lt: pr.run && pr.run.lt, lastTest: tests.length ? tests[tests.length - 1].d : null, auto: Charge.runAuto(),
@@ -1556,7 +1603,7 @@ function renderKey(Wc, KW) {
 // sans ouvrir le Plan (appelé par la Synthèse) : la séance de la semaine part quand même vers la montre
 function watch() {
   if (!window.Seances || !store2.get("planSince")) return;
-  try { const cur = mondayOf(new Date()), Wc = withWorkouts(effective(cur, cfgFor(cur), ctxFor(cur, fitness(), readiness()))); offerWatch(keyWeeks(Wc)); } catch (e) { console.error(e); }
+  try { fixKeyLog(); const cur = mondayOf(new Date()), Wc = withWorkouts(effective(cur, cfgFor(cur), ctxFor(cur, fitness(), readiness()))); offerWatch(keyWeeks(Wc)); } catch (e) { console.error(e); }
 }
 
 // ------------------------------------------------------------------ Navigation dans l'onglet
@@ -1609,6 +1656,9 @@ function bind(c, prof) {
   box.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => { if (b.dataset.sub === subGet()) return; subSet(b.dataset.sub); render(); const n = box.querySelector(".psub"); if (n && n.getBoundingClientRect().top < 0) scrollTo({ top: scrollY + box.getBoundingClientRect().top - 70 }); });
   if ($("pThrGo")) $("pThrGo").onclick = () => $("pThr") && $("pThr").scrollIntoView({ behavior: "smooth", block: "start" });
   if ($("pFtp")) $("pFtp").onchange = e => { const v = Math.round(+e.target.value); if (v >= 80 && v <= 600) { store2.set("planFtp", v === profile().auto ? null : v); render(); } };
+  if ($("obEdit")) $("obEdit").onclick = () => { PS.objEdit = true; render(); };
+  if ($("obCancel")) $("obCancel").onclick = () => { PS.objEdit = false; render(); };
+  if ($("obForm")) $("obForm").onsubmit = e => { e.preventDefault(); const err = Objectifs.save(e.target); if (err) return toast(err); PS.objEdit = false; window.PlanSync?.touch(); render(); };
   if ($("gEdit")) $("gEdit").onclick = () => { PS.goalEdit = true; render(); };
   if ($("gCancel")) $("gCancel").onclick = () => { PS.goalEdit = false; render(); };
   if ($("pGoalF")) $("pGoalF").onsubmit = e => { e.preventDefault(); const f = +$("gFtp").value, v = +$("gVo2").value, d = $("gDate").value;
@@ -1667,7 +1717,7 @@ function bind(c, prof) {
     if (x) Seances.download(x.spec, d); });
   box.querySelectorAll("[data-kfitw]").forEach(b => b.onclick = () => { const K = [PS.KW.cur, PS.KW.next].find(x => x && x.mon === b.dataset.kfitw); if (K) Seances.download(K.w.spec, K.mon); });
   box.querySelectorAll("[data-kdone]").forEach(b => b.onclick = () => { const [w, d, ok] = b.dataset.kdone.split(":"), K = PS.KW.cur && PS.KW.cur.mon === w ? PS.KW.cur : null; if (!K) return;
-    setKeyLog(w, K.t, d, ok === "x" ? null : ok === "1"); render(); });
+    setKeyLog(w, K.t, d, ok === "x" ? null : ok === "1", K.pk); render(); });
   box.querySelectorAll("[data-kfit]").forEach(b => b.onclick = () => { const [t, k] = b.dataset.kfit.split(":"), w = buildRun(t, Seances.fullMin(t, +k), Charge.params().runPace, { ...runKeyCtx(), k: +k }); if (w && w.spec) Seances.download(w.spec); });
   box.querySelectorAll("[data-ovrdel]").forEach(b => b.onclick = () => { const date = b.closest(".dmod").dataset.date; ovRun(date, o => { o.run = 0; }); delete PS.open[date + ":r"]; render(); });
   box.querySelectorAll("[data-ovrreset]").forEach(b => b.onclick = () => { ovRun(b.closest(".dmod").dataset.date, o => { delete o.run; }); render(); });
@@ -1743,7 +1793,7 @@ async function open() {
 }
 window.Plan = { open, refresh: () => { if (Nav.curTab() === "plan" && PS.W) render(); }, ftp: () => profile().ftp, plannedFor, watch,
   _auto: autoAvail, _cfgFor: cfgFor,
-  _skip: setKeySkip, _key: { week: mon => weekKey(withWorkouts(effective(mon, cfgFor(mon), ctxFor(mon, fitness(), readiness())))), set: setKeyLog, log: keyLog }, muscuOn, doneOn, hardRide: a => hardRide(a, profile().ftp), TYPES, isKey, _build: build, _zwo: zwo, _ramp: rampFactor, _gen: genWeek, _eff: effective, _cfg: getCfg, _phase: phase,
+  _skip: setKeySkip, _key: { week: mon => weekKey(withWorkouts(effective(mon, cfgFor(mon), ctxFor(mon, fitness(), readiness())))), set: setKeyLog, log: keyLog, fix: fixKeyLog, name: runNameOf }, muscuOn, doneOn, hardRide: a => hardRide(a, profile().ftp), TYPES, isKey, _build: build, _zwo: zwo, _ramp: rampFactor, _gen: genWeek, _eff: effective, _cfg: getCfg, _phase: phase,
   _run: { place: placeRuns, hard: hardRun, slot: runSlot, cfg: runCfg, rcFor, setRc, ctx: runCtx, kinds: runKinds, build: buildRun, clean: cleanCfg, tss: runTss, RUN_EASY, RUN_V, RUN_IF, RUN_MIN, RUN_GROW, RUN_DELOAD, RUN_LONG, RUN_HARDMIN } };
 if (window.Seances) Seances.setTable(runTable);   // même tableau d'étapes que le détail d'une course
 migrateFtp();  // dès le chargement : la Synthèse et la charge lisent la même FTP que le Plan, même sans avoir ouvert le Plan

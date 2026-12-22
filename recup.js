@@ -929,15 +929,16 @@ function fatigueNow(days, acts, today = new Date()) {
     return p.length >= FAT.minBase && l.length >= 4 ? { now: avg(l), ref: med ? medOf(p) : avg(p) } : null; };
   const rhr = cmp(rhrOf), sl = cmp(d => d.sl ? d.sl / 60 : null, true), st = cmp(d => d.stress ?? null);
   const respN = last.filter(d => { const r = respOf(d) != null ? respAt(days, days.indexOf(d)) : null; return r && (r.level === "watch" || r.level === "alert"); }).length;
-  const loads = ch.dayLoads(acts), S = ch.series(loads, today, 400), fp = ch.fatiguePart(today, acts);
+  const loads = ch.dayLoads(acts), S = ch.series(loads, today, 400), S1 = ch.series(loads, today, 120),   // fraîcheur du jour : 120 jours, comme le Plan et la Synthèse ; 400 pour l'historique
+    fp = ch.fatiguePart(today, acts);
   const first = (acts || []).reduce((m, a) => a.d && a.d < m ? a.d : m, "9999"), warm = first < "9999" ? keyAdd(first.slice(0, 10), FAT.warm) : "9999";
   const tsbMap = new Map(S.days.filter(x => x.d >= warm).map(x => [x.d, x.tsb]));
   const past = S.days[S.days.length - 1 - FAT.back], ctlPct = past && past.d >= warm && past.ctl > 0 ? (S.ctl / past.ctl - 1) * 100 : null;
-  const loaded = S.tsb <= FAT.loaded || !!(fp && fp.ratio >= FAT.ratioHi);
+  const loaded = S1.tsb <= FAT.loaded || !!(fp && fp.ratio >= FAT.ratioHi);
   const hrvLow = t.zone === "below", rhrUp = !!rhr && rhr.now - rhr.ref >= FAT.rhrHi, respUp = respN >= 2;
   const body = hrvLow || (rhrUp && respUp);
   return { k: body ? (loaded ? "training" : "elsewhere") : loaded ? "absorb" : "fresh", t, rhr, sl, st, respN, rhrUp, respUp, hrvLow,
-    tsb: S.tsb, ctl: S.ctl, ctlPct, fp, loaded, spell: lowSpells(N, k => tsbMap.has(k) ? tsbMap.get(k) : null), N: N.length };
+    tsb: S1.tsb, ctl: S1.ctl, ctlPct, fp, loaded, spell: lowSpells(N, k => tsbMap.has(k) ? tsbMap.get(k) : null), N: N.length };
 }
 const sgn = (v, d = 0) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf(Math.abs(v), d)}`;
 function spellLine(sp) {

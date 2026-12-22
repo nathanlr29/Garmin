@@ -64,8 +64,12 @@ function runIF(a, p) {
 
 // Charge d'une activité en TSS (course : rTSS à l'allure). Vélo : puissance si on l'a, sinon cardio rapporté au seuil ;
 // muscu et autres : cardio rapporté au seuil (formule d'origine, inchangée)
+// Durée d'une séance (s) : muscu = durée réelle (Garmin ne compte « en mouvement » que les séries, 15 min sur 46 en médiane : la moitié
+// de la charge et du temps manquait, demande de Nathan du 22/12/2026), 3 h au plus (montre oubliée) ; le reste : temps en mouvement
+const STRENGTH_MAX = 3 * 3600;
+const durOf = a => a.t === "strength_training" ? Math.min(a.et || a.mt || 0, STRENGTH_MAX) : a.mt || 0;
 function tssOf(a, p = params()) {
-  const h = (a.mt || 0) / 3600; if (!h) return 0;
+  const h = durOf(a) / 3600; if (!h) return 0;
   let IF = RUN_TYPES.has(a.t) ? runIF(a, p) : null;
   if (IF == null) { const pw = a.np || a.w; IF = pw > 0 && RIDE_TYPES.has(a.t) ? pw / p.ftp : a.hr > 0 ? a.hr / p.lthr : .65; }
   return h * clamp(IF, .4, 1.2) ** 2 * 100;
@@ -114,5 +118,5 @@ function fatiguePart(dt, acts = all()) {
   return { ratio, total, days, score: Math.round(clamp(100 - 35 * Math.max(0, ratio - .6), 0, 100)) };
 }
 
-window.Charge = { runAuto, RUN_TYPES, RUN_CLIMB, RUN_PACE_RANGE, FAT_W, sportOf, params, tssOf, dayLoads, dayLoadsBySport, dayLoad, series, fitness, loadPart, fatiguePart, ymd, mondayOf, daysAgo };
+window.Charge = { runAuto, durOf, RUN_TYPES, RUN_CLIMB, RUN_PACE_RANGE, FAT_W, sportOf, params, tssOf, dayLoads, dayLoadsBySport, dayLoad, series, fitness, loadPart, fatiguePart, ymd, mondayOf, daysAgo };
 })();

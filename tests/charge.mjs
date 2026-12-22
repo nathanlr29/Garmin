@@ -15,7 +15,9 @@ const ref0 = JSON.parse(readFileSync(here("charge.ref0.json"), "utf8"));
 const parseLocal = s => { const [d, t = "00:00:00"] = s.split("T"); const [y, m, dd] = d.split("-").map(Number); const [h, mi, se] = t.split(":").map(Number); return new Date(y, m - 1, dd, h || 0, mi || 0, se || 0); };
 // l'historique grossit à chaque passage du workflow : on ne garde que les activités connues de la référence
 const known = new Set(Object.keys(Object.values(ref0.configs)[0].tssPlan));
-const acts = JSON.parse(readFileSync(here("../data/activities.json"), "utf8")).filter(a => known.has(String(a.id))).map(a => ({ ...a, dt: parseLocal(a.d), km: a.m / 1000 }));
+const acts = JSON.parse(readFileSync(here("../data/activities.json"), "utf8")).filter(a => known.has(String(a.id)))
+  .map(a => a.t === "strength_training" ? { ...a, et: a.mt } : a)   // muscu : la référence date d'avant la durée réelle (22/12/2026, testée en 4)
+  .map(a => ({ ...a, dt: parseLocal(a.d), km: a.m / 1000 }));
 assert.equal(acts.length, known.size, "toutes les activités de la référence sont dans data/activities.json");
 const NOW = new Date(2026, 9, 9, 12, 0, 0);
 class FD extends Date { constructor(...a) { a.length ? super(...a) : super(NOW.getTime()); } static now() { return NOW.getTime(); } }
@@ -159,4 +161,13 @@ else {
     same(a.fitness, b.fitness, `${name} : CTL/ATL/TSB`); same(a.loadPart, b.loadPart, `${name} : loadPart`);
     console.log(`ok instantané ${name} : CTL ${a.fitness.ctl.toFixed(1)} ATL ${a.fitness.atl.toFixed(1)} TSB ${a.fitness.tsb.toFixed(1)}`);
   }
+}
+
+// ------------------------------------------------------------------ 4) Muscu : durée réelle, pas le temps « en mouvement » de Garmin (22/12/2026)
+{
+  const C = load({ profile: { ftp: 260, hrZones: { lthr: 170 } } }, []), g = o => ({ t: "strength_training", d: "2026-12-22T06:35:00", m: 0, mt: 660, et: 2940, hr: 85, ...o });
+  assert.equal(C.durOf(g()), 2940); assert.ok(Math.abs(C.tssOf(g()) - 2940 / 3600 * 25) < 1e-9, "49 min à la moitié du seuil : 20 de charge");
+  assert.equal(C.durOf(g({ et: 0 })), 660, "sans durée réelle : temps en mouvement"); assert.equal(C.durOf(g({ et: 6 * 3600 })), 3 * 3600, "montre oubliée : 3 h au plus");
+  assert.equal(C.durOf({ t: "Ride", mt: 3600, et: 5400 }), 3600, "vélo et course : temps en mouvement, inchangé"); assert.equal(C.durOf({ t: "running", mt: 1800, et: 2400 }), 1800);
+  console.log("ok charge (muscu) : durée réelle, 3 h au plus");
 }

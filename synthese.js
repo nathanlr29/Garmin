@@ -17,6 +17,7 @@ const DAY = 864e5;
 const FIT_DAYS = 120;
 const PERIODS = [[3, 92], [6, 183], [12, 365]];           // puces de la courbe : mois → jours
 const SHARE_DAYS = 30, WEEKS = 12;                          // répartition par sport : barre sur 30 jours, 12 semaines empilées
+const secOf = a => window.Charge.durOf ? window.Charge.durOf(a) : a.mt || 0;   // muscu : durée réelle (charge.js)
 const MIN_SESSION = 600;                                    // « séance » de la ligne « Ta semaine » : 10 min et plus
 const SPORTS = [["bike", "Vélo", "var(--accent)"], ["run", "Course", "var(--info)"], ["strength", "Muscu", "var(--z7)"], ["other", "Autre", "var(--ghost)"]];
 const LINE = { ctl: "var(--accent)", atl: "#e0457b", tsb: "var(--good)" };
@@ -33,7 +34,7 @@ const PROJ = { days: 120, justFrac: .6, ftpDec: 0, vo2Dec: 1 };   // tendance su
 // Ni test rampe ni FTP Garmin : chez toi ils surestiment la FTP (rampe 260-304 W pour un meilleur 20 min de 228 W en 2026).
 const ULTRA = { km: 250, kmh: 28, weeks: 8 };   // objectif ultra : 250 km à 28 km/h ; regarde la plus longue sortie dehors des 8 dernières semaines
 const PAL = { ss: ["sweet spot", 6], thr: ["seuil", 7], vo2r: ["VO2max", 5] };   // programme FTP du Plan : nom et nombre de paliers (STEPS de plan.js, vérifié par le test)
-const FTPM = { win: 28, step: 7, f20: .95, gap: 1.05 };   // gap : FTP du Plan plus de 5 % au-dessus de la mesure → conseiller le test 20 min
+const FTPM = { win: 60, step: 7, f20: .95, gap: 1.05 };   // gap : FTP du Plan plus de 5 % au-dessus de la mesure → conseiller le test 20 min
 // Détecteurs (« frais cachés »)
 const DET = { grayDays: 14, grayMin: 3, grayShare: .2, grayRunIF: .85, graySessionSec: 1200,   // zone grise : ≥ 3 séances non dures avec > 20 % du temps en zone 3 sur 14 jours
   loadAcute: 7, loadChronic: 28, loadRatio: 1.5,                                                // charge des 7 derniers jours / moyenne hebdo des 28 jours d'avant
@@ -91,9 +92,9 @@ function weekStats(acts, today, tssOf) {
   const m0 = mondayOf(today), blank = () => ({ hours: 0, tss: 0, n: 0, bike: 0, run: 0, strength: 0, other: 0 }), cur = blank(), prev = Array.from({ length: 4 }, blank), to = Array.from({ length: 4 }, blank);
   const dow = (today.getDay() + 6) % 7;   // lundi = 0 : « à ce stade de la semaine » = jusqu'au même jour de la semaine
   for (const a of acts) {
-    if (!(a.mt >= MIN_SESSION) || a.dt > today) continue;
+    const sec = secOf(a); if (!(sec >= MIN_SESSION) || a.dt > today) continue;
     const i = Math.round((m0 - mondayOf(a.dt)) / (7 * DAY)); if (i < 0 || i > 4) continue;
-    const t = tssOf(a), sp = window.Charge.sportOf(a), add = w => { w.hours += a.mt / 3600; w.tss += t; w.n++; w[sp]++; };
+    const t = tssOf(a), sp = window.Charge.sportOf(a), add = w => { w.hours += sec / 3600; w.tss += t; w.n++; w[sp]++; };
     if (i === 0) add(cur); else { add(prev[i - 1]); if ((a.dt.getDay() + 6) % 7 <= dow) add(to[i - 1]); }
   }
   const mean = ws => Object.fromEntries(Object.keys(cur).map(k => [k, ws.reduce((s, w) => s + w[k], 0) / 4]));
@@ -210,6 +211,14 @@ function alertHistory(fn, ctx, today, n = DET.history) {
   for (let i = 0; i < n; i++) { const d = i ? addDays(day, -i) : today, r = fn(ctx, d); if (r.active) { count++; if (!last) last = addDays(day, -i).getTime(); } }
   return { last, count, n };
 }
+// phrase quand aucun détecteur n'est actif : ne cite que ce qui est mesuré, et ne dit jamais « ni VFC basse » le matin où la nuit la montre
+// basse (avant le 22/12/2026, la même carte affichait « 1 signal : VFC basse » et « Aucune alerte : ni VFC basse »)
+const OK_TXT = { gray: "zone grise", load: "charge qui s'emballe", hrv: "VFC basse", sleep: "dette de sommeil", resp: "respiration haute" };
+function okText(res, bad = []) {
+  const skip = { hrv: bad.includes("hrv"), resp: bad.includes("resp") }, L = Object.keys(OK_TXT).filter(k => res[k] && res[k].status === "ok" && !skip[k]).map(k => OK_TXT[k]);
+  const head = L.length ? `Aucune alerte de fond : ni ${L.join(", ni ")}.` : "Aucune alerte de fond.";
+  return head + (skip.hrv ? ` Ta VFC de cette nuit est basse : l'alerte ne vient qu'après ${DET.hrvDays} nuits de suite.` : "");
+}
 const detectAll = (ctx, asOf) => Object.fromEntries(DETECTORS.map(([k, , fn]) => [k, fn(ctx, asOf)]));
 
 // ------------------------------------------------------------------ Fonctions pures : relevé de la semaine (le lundi)
@@ -219,13 +228,13 @@ function weekReport(ctx, today, plan) {
   const m1 = mondayOf(today), m0 = addDays(m1, -7), end = addDays(m1, -1);   // semaine dernière : m0 (lundi) → end (dimanche)
   const inWeek = ctx.acts.filter(a => a.dt >= m0 && a.dt < m1), per = { bike: { n: 0, km: 0, tss: 0 }, run: { n: 0, km: 0, tss: 0 }, strength: { n: 0, km: 0, tss: 0 }, other: { n: 0, km: 0, tss: 0 } };
   let hours = 0, tss = 0;
-  for (const a of inWeek) { if (!(a.mt >= MIN_SESSION)) continue; const sp = window.Charge.sportOf(a), t = ctx.tssOf(a); per[sp].n++; per[sp].km += a.km; per[sp].tss += t; hours += a.mt / 3600; tss += t; }
+  for (const a of inWeek) { const sec = secOf(a); if (!(sec >= MIN_SESSION)) continue; const sp = window.Charge.sportOf(a), t = ctx.tssOf(a); per[sp].n++; per[sp].km += a.km; per[sp].tss += t; hours += sec / 3600; tss += t; }
   const f0 = fitAt(ctx.loads, m0), f1 = fitAt(ctx.loads, m1);
   let planned = 0, done = 0, hasPlan = false;
   if (plan) for (let i = 0; i < 7; i++) { const d = addDays(m0, i), p = plan.plannedFor(ymd(d)); if (p) { hasPlan = true; if (plan.isKey(p.t)) planned++; } }
   if (plan) done = inWeek.filter(a => window.Charge.sportOf(a) === "bike" && plan.hardRide(a)).length;
   const alerts = []; for (const [k, , fn, name] of DETECTORS) { let act = null; for (let i = 0; i < 7; i++) { const d = addDays(m0, i); if (fn(ctx, d).active) act = d.getTime(); } if (act != null) alerts.push({ k, name, last: act }); }
-  return { m0, end, hours, tss, per, niveau: { from: f0.ctl, to: f1.ctl, delta: f1.ctl - f0.ctl }, keys: { planned, done, hasPlan }, alerts, n: inWeek.filter(a => a.mt >= MIN_SESSION).length };
+  return { m0, end, hours, tss, per, niveau: { from: f0.ctl, to: f1.ctl, delta: f1.ctl - f0.ctl }, keys: { planned, done, hasPlan }, alerts, n: inWeek.filter(a => secOf(a) >= MIN_SESSION).length };
 }
 
 
@@ -299,8 +308,9 @@ function todaySessions(pl, TYPES, acts) {
   const lab = p => p.w && /#\d/.test(p.w.title || "") ? p.w.title : p.label;
   const done = S.filter(p => p.st === "done").map(p => { (p.acts || []).forEach(a => used.add(a.id)); return { label: lab(p), min: min(p.acts || []), plan: true }; });
   (acts || []).filter(a => !used.has(a.id)).forEach(a => done.push({ label: a.n || "sans nom", min: min([a]), plan: false }));
-  const left = S.find(p => p.st !== "done" && p.st !== "missed");
-  return { planned: left ? { label: lab(left), dur: left.dur, hard: !!(TYPES[left.t] && TYPES[left.t].hard) } : null, done };
+  const todo = S.filter(p => p.st !== "done" && p.st !== "missed"), left = todo.find(p => TYPES[p.t] && TYPES[p.t].hard) || todo[0];   // le conseil porte sur la séance dure quand il en reste deux
+  return { planned: left ? { label: lab(left), dur: left.dur, hard: !!(TYPES[left.t] && TYPES[left.t].hard),
+    when: left.sport === "run" || left.place === "out" ? "aujourd'hui" : "ce soir" } : null, done };   // seul le home trainer est un soir ; une course ou une sortie dehors se fait dans la journée
 }
 
 // programme du jour pour la carte Aujourd'hui : { bike, run, muscu, extra } lus dans le Plan (mêmes séances, même état que l'onglet Plan)
@@ -334,15 +344,15 @@ function objLine(P, unit, dec, date = GOALS.date) {
   const u = unit ? " " + unit : "", d = dec ? 2 : 1;
   return `Au rythme actuel : ~${num(P.projected, dec)}${u} au ${endLabel(date)}. Il faudrait ${sgnT(P.need, d)}${u}/semaine (${Math.abs(P.rate) < 5 * 10 ** (-d - 1) ? "tu stagnes" : `tu fais ${sgnT(P.rate, d)}`}).`;
 }
-// FTP du Plan contre la dernière mesure : « FTP du Plan : 240 W. Ta meilleure mesure des 4 dernières semaines : 196 W (20 min à 206 W, le 3 oct.). … »
+// FTP du Plan contre la dernière mesure : « FTP du Plan : 240 W. Ta meilleure mesure des 60 derniers jours : 196 W (20 min à 206 W, le 3 oct.). … »
 function ftpCheckLine(cur, last) {
-  if (!last) return cur ? `FTP du Plan : ${num(cur)} W. Aucun effort de 20 min ou 1 h mesuré ces 4 dernières semaines : fais le test 20 min pour la vérifier.` : "";
+  if (!last) return cur ? `FTP du Plan : ${num(cur)} W. Aucun effort de 20 min ou 1 h mesuré ces 60 derniers jours : fais le test 20 min pour la vérifier.` : "";
   const when = new Date(last.a.dt).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }), meas = `${num(last.v)} W (${last.l} à ${num(last.w)} W, le ${when})`;
-  if (!cur) return `Ta meilleure mesure des 4 dernières semaines : ${meas}.`;
+  if (!cur) return `Ta meilleure mesure des 60 derniers jours : ${meas}.`;
   const gap = (1 - last.v / cur) * 100;
-  if (cur > last.v * FTPM.gap) return `Mesurée sur 4 semaines : ${meas}, ${num(gap)} % sous ta FTP du Plan. Le test 20 min tranchera.`;
-  if (cur < last.v / FTPM.gap) return `Mesurée sur 4 semaines : ${meas}, mieux que ta FTP du Plan : passe-la à ${num(last.v)} W.`;
-  return `Mesurée sur 4 semaines : ${meas}, comme ta FTP du Plan.`;
+  if (cur > last.v * FTPM.gap) return `Mesurée sur 60 jours : ${meas}, ${num(gap)} % sous ta FTP du Plan. Le test 20 min tranchera.`;
+  if (cur < last.v / FTPM.gap) return `Mesurée sur 60 jours : ${meas}, mieux que ta FTP du Plan : passe-la à ${num(last.v)} W.`;
+  return `Mesurée sur 60 jours : ${meas}, comme ta FTP du Plan.`;
 }
 // Ultra : plus longue sortie vélo dehors des 8 dernières semaines contre 250 km à 28 km/h (vitesse en mouvement) ; record de l'année en repère
 function ultraStat(acts, now) {
@@ -541,7 +551,7 @@ function blkToday(D) {
   const on = DETECTORS.filter(([k]) => D.det.res[k].active), nod = DETECTORS.every(([k]) => D.det.res[k].status === "nodata");
   const alerts = on.length ? `<div class="syalerts">${on.map(([k, , , title]) => { const t = DET_TXT[k](D.det.res[k]);
       return `<details class="syalert"><summary><b>${title}</b> : ${t.tip}</summary><p>${t.why}</p>${k === "gray" ? grayBar(D) : ""}</details>`; }).join("")}</div>`
-    : nod ? "" : `<p class="syok">✓ Aucune alerte : ni zone grise, ni charge qui s'emballe, ni VFC basse, ni dette de sommeil.</p>`;
+    : nod ? "" : `<p class="syok">✓ ${okText(D.det.res, H ? H.bad.map(x => x.k) : [])}</p>`;
   const ch = D.chain, chain = ch && ch.km >= ch.lim ? `<p class="sychain"><b>Chaîne</b> : ${nf(ch.km)} km dehors depuis le dernier graissage, c'est le moment. <a href="#sortie" data-go="sortie" role="button">Graissée ?</a></p>` : "";
   return `<section class="card hud span12 syblk" id="syToday"><h2>Aujourd'hui <small>${new Date(D.now).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</small></h2>
     <p class="syans" style="--c:${BAND[A.tone]}">${A.text.replace(/ ([:;?!])/g, "\u00a0$1")}</p>
@@ -589,9 +599,16 @@ function blkGoals(D) {
       <div class="syprog" role="img" aria-label="${name} : ${nf(o.pct)} % du chemin"><div class="syfill" style="width:${o.bar}%;background:${ok ? "var(--good)" : "var(--accent)"}"></div><b class="symark" style="left:${o.bar}%"><span>${nf(o.cur, dec)}${u}</span></b></div>
       <div class="syscale"><span>${nf(o.start, dec)}${u} <small>${dShort(o.startT)}</small></span><span class="sypct">${o.pct < 0 ? "recul de " + nf(-o.pct) : nf(o.pct)} % du chemin</span><span>${nf(o.goal, dec)}${u}</span></div>
       <p class="syobl">${objLine(P, unit, dec, G.date)}</p>${extra}</div>`; };
+  const over = ymd(new Date(D.now)) > G.date, N = window.Objectifs ? Objectifs.next(D.now) : [], ev = N.length ? Objectifs.rows(D.acts, D.now) : [];
+  // objectif daté passé : plus de projection, juste ce qui a été atteint ; le plan suit les objectifs 2027 (objectifs.js)
+  const end = (name, o, cur, goal, unit, dec) => `<div class="syobj"><div class="syoh"><b>${name}</b></div><p class="syobl">${cur != null ? `${num(cur, dec)}${unit}` : "Pas de mesure"} pour ${num(goal, goal % 1 ? 1 : 0)}${unit} visés au ${endLabel(G.date)}/${G.date.slice(0, 4)}.</p></div>`;
+  const evH = ev.map(e => `<div class="syobj"><div class="syoh"><b>${e.name}</b><span class="syverd">J−${e.left}</span></div><p class="syobl">${e.txt}</p></div>`).join("");
+  if (over && ev.length) return `<section class="card span12 syblk" id="syGoals" data-fold="syGoals"><h2>Où j'en suis de mes objectifs ?</h2><p class="syans">${Objectifs.answer(D.acts, D.now)}</p>
+    <div class="syobjs">${evH}${end("FTP", O.ftp, D.ftpNow, G.ftp, " W", 0)}${end("VO2max", O.vo2, D.vo2Now, G.vo2, "", 1)}</div>
+    <p class="note"><a href="#plan" data-go="plan" role="button">Voir la préparation dans le Plan</a>.</p></section>`;
   return `<section class="card span12 syblk" id="syGoals" data-fold="syGoals"><h2>Où j'en suis de mes objectifs ?</h2><p class="syans">${objectivesAnswer([{ name: "FTP", verdict: D.proj.ftp && D.proj.ftp.verdict }, { name: "VO2max", verdict: D.proj.vo2 && D.proj.vo2.verdict }])}</p>
     <div class="syobjs">${row("FTP", O.ftp, D.proj.ftp, "W", PROJ.ftpDec, O.ftpCheck ? `<p class="syobl">${O.ftpCheck}</p>` : "")}${row("VO2max", O.vo2, D.proj.vo2, "", PROJ.vo2Dec)}
-      <div class="syobj"><div class="syoh"><b>Ultra : ${num(ULTRA.km)} km à ${num(ULTRA.kmh)} km/h</b>${O.ultra.ok ? `<span class="syverd" style="color:var(--good)">Prêt</span>` : ""}</div><p class="syobl">${O.ultra.text}</p></div></div>
+      ${evH || `<div class="syobj"><div class="syoh"><b>Ultra : ${num(ULTRA.km)} km à ${num(ULTRA.kmh)} km/h</b>${O.ultra.ok ? `<span class="syverd" style="color:var(--good)">Prêt</span>` : ""}</div><p class="syobl">${O.ultra.text}</p></div>`}</div>
     <p class="note">Objectifs au ${endLabel(G.date)} : ${num(G.ftp)} W et ${num(G.vo2, G.vo2 % 1 ? 1 : 0)} de VO2max. <a href="#plan" data-go="plan" role="button">Les modifier dans le Plan</a>. FTP mesurée : meilleur 20 min × 95 % ou meilleur 1 h.</p></section>`;
 }
 // alerte zone grise : la barre d'intensité des 4 dernières semaines (zones.js), vélo + course, seulement quand l'alerte est active
@@ -718,7 +735,7 @@ function gather() {
   const dctx = { acts, loads, days: recDays, respAt: window.Recup?._?.respAt, hardRide: a => planAPI ? planAPI.hardRide(a) : false, tssOf: a => ch.tssOf(a) };
   const proj = { ftp: projection(ftpSer, G.ftp, G.date, now, ftpNow, PROJ.ftpDec, true), ftpSer, vo2: projection(vo2Ser, G.vo2, G.date, now, vo2Ser.length ? vo2Ser[vo2Ser.length - 1].v : null, PROJ.vo2Dec), vo2Ser };
   const vo2Cur = vo2Ser.length ? vo2Ser[vo2Ser.length - 1].v : null;
-  const lastFtp = ftpSer.length && now - ftpSer[ftpSer.length - 1].t < DAY ? ftpSer[ftpSer.length - 1] : null;   // le point d'aujourd'hui = les 28 derniers jours
+  const lastFtp = ftpSer.length && now - ftpSer[ftpSer.length - 1].t < DAY ? ftpSer[ftpSer.length - 1] : null;   // le point d'aujourd'hui = les 60 derniers jours
   const obj = { ftp: objective(ftpSer, ftpNow, G.ftp, now), vo2: objective(vo2Ser, vo2Cur, G.vo2, now), goals: G, ftpCheck: ftpCheckLine(ftpNow, lastFtp), ultra: ultraLine(ultraStat(acts, now)) };
   let pal = null; try { pal = palSummary(JSON.parse(localStorage.getItem("palLog"))); } catch (e) {}
   const res = detectAll(dctx, today), hist = Object.fromEntries(DETECTORS.map(([k, , fn]) => [k, alertHistory(fn, dctx, today)]));
@@ -733,7 +750,7 @@ function gather() {
   let chain = null; try { chain = window.Chain && window.Chain.status ? window.Chain.status() : null; } catch (e) {}
   // séance clé course de la semaine conseillée aujourd'hui (sans jour fixe) : le conseil porte sur elle s'il n'y a rien d'autre à faire
   const adv = advice({ tsb: f.tsb, reco: rec.today ? rec.score : null, hrvLow: res.hrv.active, health: health ? health.bad.length : 0, planned, done, night: (() => { try { return window.Recup?.tonight?.(today) || null; } catch (e) { return null; } })() });
-  return { pal, today, now, acts, loads, daily, profile, proj, obj, det: { res, hist }, report, dctx, fit, health, todo, chain, prog: fit.length ? progress(fit) : null, adv, planned, share: sportShare(daily, today), weeks: weeklyBySport(daily, today), week: weekStats(acts, today, a => ch.tssOf(a)),
+  return { pal, today, now, acts, ftpNow, vo2Now: vo2Cur, loads, daily, profile, proj, obj, det: { res, hist }, report, dctx, fit, health, todo, chain, prog: fit.length ? progress(fit) : null, adv, planned, share: sportShare(daily, today), weeks: weeklyBySport(daily, today), week: weekStats(acts, today, a => ch.tssOf(a)),
     ftp: { cur: ftpNow, ser: ftpSer, meas: lastFtp, v30: lastFtp ? listVariation(ftpSer, now, 30) : null },   // variation : la mesure contre la mesure, jamais la FTP du Plan contre une mesure
     vo2: { cur: vo2Cur, date: vo2Ser.length ? vo2Ser[vo2Ser.length - 1].t : null, ser: vo2Ser, v30: listVariation(vo2Ser, now, 30) },
     thr: { pace: p.runPace, src: thrSrc }, rec };
@@ -855,7 +872,7 @@ async function open() {
   render();
 }
 
-window.Synthese = { open, render, _: { todaySessions, theilSen, ultraStat, ultraLine, palSummary, ULTRA, PAL, ftpOf, ftpPoints, goalsFrom, ftpCheckLine, FTPM, projection, detGray, detLoad, detHrv, detSleep, detResp, DETECTORS, alertHistory, detectAll, weekReport, showReleve, median, GOALS, PROJ, DET, fitAt, fitSeries, variation, formLabel, sportShare, weeklyBySport, weekStats, vsAvg, listSeries, valueBefore, listVariation, recupColor, mondayOf, FIT_DAYS, PERIODS,
+window.Synthese = { open, render, _: { todaySessions, theilSen, ultraStat, ultraLine, palSummary, ULTRA, PAL, ftpOf, ftpPoints, goalsFrom, ftpCheckLine, okText, FTPM, projection, detGray, detLoad, detHrv, detSleep, detResp, DETECTORS, alertHistory, detectAll, weekReport, showReleve, median, GOALS, PROJ, DET, fitAt, fitSeries, variation, formLabel, sportShare, weeklyBySport, weekStats, vsAvg, listSeries, valueBefore, listVariation, recupColor, mondayOf, FIT_DAYS, PERIODS,
   trendWord, progress, advice, weekendDays, weekendWx, weekendAnswer, wxLine, wxHoursHtml, wxMoreUrl, windFrom, WX, objective, objLine, objectivesAnswer, detAnswer, weekAnswer, shareAnswer, curveTitle, weeksTitle, projTitle, hmTxt, peakOf, partOfMonth, TREND, READY_LOW, DET_TXT, HELP } };
 document.addEventListener("velo:loaded", () => { if (window.Nav && window.Nav.curTab() === "synthese") open(); });
 let rt, lw = innerWidth; addEventListener("resize", () => { if (innerWidth === lw) return; lw = innerWidth; clearTimeout(rt); rt = setTimeout(() => { if (window.Nav && window.Nav.curTab() === "synthese" && S_.D) render(); }, 150); });

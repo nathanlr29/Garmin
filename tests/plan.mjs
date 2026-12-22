@@ -510,7 +510,7 @@ const near = (x, y, e, m) => assert.ok(Math.abs(x - y) <= e, `${m} : ${x} ≠ ${
   assert.equal(k.done, null);
   // validée : faite pour la semaine, palier enregistré (seuil et VO2max ont des paliers)
   K.set(k.mon, k.t, "2026-11-04", true);
-  const k2 = K.week(new Date(2026, 10, 2)); assert.equal(JSON.stringify(k2.done), JSON.stringify({ d: "2026-11-04", ok: true }));
+  const k2 = K.week(new Date(2026, 10, 2)); assert.equal(JSON.stringify(k2.done), JSON.stringify({ d: "2026-11-04", ok: true, t: k.t }));
   assert.ok(JSON.parse(h.store.get("palLog")).some(x => x.t === k.t && x.d === "2026-11-04" && x.ok), "palier réussi enregistré");
   K.set(k.mon, k.t, "2026-11-04", null); assert.equal(K.week(new Date(2026, 10, 2)).done, null, "annulée");
   assert.ok(!JSON.parse(h.store.get("palLog") || "[]").some(x => x.d === "2026-11-04"), "palier retiré aussi");
@@ -940,4 +940,23 @@ console.log("ok plan (course) : modes, volumes, plafonds, placement, liens valid
   { const h = H(); h.Plan._skip(MK, true); const W = eff(h); assert.equal(W.runPlan.key, null); assert.ok(W.runPlan.skipped);
     assert.ok(!sug(W).some(it => it.run.key)); }
   console.log(`ok plan (courses proposées) : palier, forme du matin, lendemain de grosse journée, ${n} sorties vérifiées, pas ce jour-là, séances faites, séance passée`);
+}
+
+// ---- 12. c'est la séance courue qui valide un palier, pas la séance prévue (22/12/2026 : une VO2max faite la semaine des côtes proposait de valider « Côtes #1 »)
+{
+  const MON = new Date(2026, 11, 14), MK = "2026-12-14", at = (d, h, n, min, id) => { const dt = new Date(2026, 11, 14 + d, h); return { id, n, t: "running", dt, d: `${ymd(dt)}T${pad(h)}:00:00`, mt: min * 60, m: min * 190, km: min * .19, te: 3, hr: 160 }; };
+  const H = acts => { const h = load({ acts, course: COURSE }); h.store.set("runThrPace", "266"); h.store.set("planSince", '"2026-10-01"'); vm.runInContext(read("../reprise.js"), h.ctx); h.ctx.Reprise = h.win.Reprise; h.clock.t = new Date(2026, 11, 20, 21).getTime(); return h; };
+  const hist = [[25, 25, 30], [25, 30, 35], [30, 30, 40], [25, 25, 30], [25, 25, 30, 40]].flatMap((L, w) => L.map((m, i) => { const dt = new Date(2026, 10, 2 + 7 * w + [0, 2, 4, 6][i], 12); return { id: 9800 + w * 10 + i, n: "Footing", t: "running", dt, d: `${ymd(dt)}T12:00:00`, mt: m * 60, m: m * 166, km: m * .166, te: 2, hr: 138 }; }));
+  // le 7 décembre, rien : la semaine du 14 refait le même palier 6 (côtes)
+  hist.push(...[[7, 25], [9, 30], [11, 20]].map(([d, m], i) => { const dt = new Date(2026, 11, d, 12); return { id: 9900 + i, n: "Footing", t: "running", dt, d: `${ymd(dt)}T12:00:00`, mt: m * 60, m: m * 166, km: m * .166, te: 2, hr: 138 }; }));
+  const h = H([...hist, at(4, 12, "Rennes - VO2max #1 · 3×3' piste", 39, 9950)]), K = h.Plan._key, k = K.week(MON);
+  assert.equal(k.base, "rhill", "séance prévue : côtes"); assert.equal(k.t, "rvo2", "séance courue : VO2max"); assert.equal(k.pk, 0); assert.match(k.w.title, /^VO2max #1/); assert.equal(k.swap, "Côtes");
+  K.set(k.mon, k.t, "2026-12-18", true, k.pk); const pal = () => JSON.parse(h.store.get("palLog"));
+  same(pal(), [{ d: "2026-12-18", t: "rvo2", k: 0, ok: true, v: 2 }], "palier de VO2max validé, aucun palier de côtes"); assert.equal(K.week(MON).t, "rvo2", "reste une VO2max une fois validée");
+  // ancienne validation sous le mauvais type : réparée toute seule, une fois
+  h.store.set("palLog", JSON.stringify([{ d: "2026-12-18", t: "rhill", k: 0, ok: true, v: 2 }])); h.store.set("keyLog", JSON.stringify([{ w: MK, t: "rhill", d: "2026-12-18", ok: true }]));
+  K.fix(); same(pal(), [{ d: "2026-12-18", t: "rvo2", k: 0, ok: true, v: 2 }]); same(JSON.parse(h.store.get("keyLog")), [{ w: MK, t: "rvo2", d: "2026-12-18", ok: true }]);
+  const before = h.store.get("palLog"); K.fix(); assert.equal(h.store.get("palLog"), before, "sans effet la seconde fois");
+  assert.equal(K.name({ n: "Rennes Course à pied" }), null); same(K.name({ n: "Seuil #2 · 3×4'" }), { t: "rthr", k: 1 }); same(K.name({ n: "Côtes #1 · 6 × 10\"" }), { t: "rhill", k: 0 }); same(K.name({ n: "Séance test seuil" }), { t: "rtest", k: null });
+  console.log("ok plan (palier validé) : la séance courue fait foi, anciennes validations réparées");
 }

@@ -342,3 +342,24 @@ html.bm-open{overflow:hidden}
 #plan .runhud .tdmsg{margin:0 0 14px}
 #plan .wkrun .wrow{grid-template-columns:62px minmax(0,1fr)}
 @media (max-width:620px){#plan .wkrun .wrow{grid-template-columns:44px minmax(0,1fr)}}
+/* objectifs 2027 (objectifs.js) */
+.obj27 .obrows{display:grid;grid-template-columns:1fr 1fr;gap:12px 32px;margin:14px 0}
+@media (max-width:760px){.obj27 .obrows{grid-template-columns:1fr}}
+.obj27 .obrow{border-left:3px solid var(--accent);padding-left:12px}
+.obj27 .obrow b{display:block;font-size:16px}
+.obj27 .obrow span{font-size:13px;color:var(--muted)}
+.obj27 .obrow p{margin:6px 0 0;font-size:14px;line-height:1.45}
+.obj27 .obbars{display:flex;align-items:flex-end;gap:4px;height:96px;margin-top:16px;border-bottom:1px solid var(--line)}
+.obj27 .obbars i{position:relative;flex:1;height:100%;display:block}
+.obj27 .obbars b,.obj27 .obbars u{position:absolute;left:0;right:0;bottom:0;border-radius:3px 3px 0 0}
+.obj27 .obbars b{background:var(--line)}
+.obj27 .obbars u{background:var(--accent)}
+.obj27 .obbars .now b{outline:2px solid var(--ink);outline-offset:-2px}
+.obj27 .obt{font-weight:600;margin:16px 0 4px}
+.obj27 .obgates{margin:0 0 12px;padding-left:18px;font-size:14px;line-height:1.6}
+.obj27 .obgates .ok{color:var(--good)}
+.obj27 .obgates .ko{color:var(--bad)}
+.obj27 .obform{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.obj27 .obform label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.obj27 .obform input{font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.obj27 .obform .note{flex-basis:100%;margin:0}
