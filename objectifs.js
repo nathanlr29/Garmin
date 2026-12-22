@@ -15,27 +15,34 @@ const EVENTS = {
   but: { id: "but", sport: "run", name: "Bretagne Ultra Trail", short: "Trail", date: "2027-04-24", km: 112, el: 2500 },
   brm: { id: "brm", sport: "bike", name: "Brevet de 600 km", short: "Brevet", date: "2027-06-26", km: 600 } };
 // Trail, par semaines avant la course (index 0 = semaine de la course) : KM de chaque course, la première est la sortie longue du samedi.
-// 80 km la dernière semaine avant l'affûtage (demande de Nathan du 22/12/2026 ; ses plus grosses semaines : 63 km en 2025). Longue : + 10 % au plus
-// d'une fois sur l'autre. 4 courses par semaine, 5 à partir de S−7 (plus de km sans allonger chaque sortie). K = séances dures à vélo : aucune à partir
-// de S−9 (58 km), sauf en semaine allégée (S−8) pour le test FTP : la seule séance dure est alors à pied. L = semaine allégée.
+// 100 km la dernière semaine avant l'affûtage, avec une répétition générale de 60 km le dimanche, trois semaines avant la course (demande de Nathan du
+// 22/12/2026 ; ses repères : 63 km en une semaine, 52 km en une sortie en 2025). 60 km au plus : au-delà, la récupération mange l'affûtage.
+// Longue : + 10 % au plus d'une fois sur l'autre jusqu'à S−5 ; le saut à 60 km (big) est la seule exception, et il se mérite (BIG).
+// 4 courses par semaine, 5 à partir de S−7. S−5 : longue + dimanche à la suite (sun), pour courir sur jambes fatiguées. e = m de D+ par km, p = min par km.
+// K = séances dures à vélo : aucune à partir de S−9, sauf le test FTP de la semaine allégée S−8. L = semaine allégée. rest = jours sans course en début de semaine.
 const TRAIL = [
-  { d: [5, 4], taper: 1, K: 0 }, { d: [12, 8, 7, 5], key: "rstrides", taper: 1, K: 0 }, { d: [23, 12, 9, 8], key: "rstrides", taper: 1, K: 0 },
-  { d: [33, 15, 13, 11, 8], key: "rhill", K: 0 }, { d: [18, 13, 11, 10], L: 1, K: 0 }, { d: [30, 15, 12, 10, 8], key: "rhill", K: 0 }, { d: [27, 14, 11, 9, 8], key: "rthr", K: 0 }, { d: [25, 12, 10, 8, 8], key: "rhill", K: 0 },
-  { d: [15, 11, 9, 7], L: 1, test: 1 }, { d: [23, 14, 12, 9], key: "rthr", K: 0 }, { d: [21, 13, 11, 8], key: "rhill" }, { d: [19, 12, 9, 8], key: "rthr" },
-  { d: [12, 8, 7, 5], L: 1 }, { d: [17, 11, 8, 8], key: "rhill" }, { d: [16, 9, 8, 7], key: "rthr" }, { d: [15, 8, 7, 6], key: "rhill" }];
+  { d: [5, 4], taper: 1, K: 0 }, { d: [10, 7, 6, 5], key: "rstrides", taper: 1, K: 0, e: 10, p: 6.2 }, { d: [16, 9, 7], taper: 1, K: 0, rest: 2, e: 14, p: 6.5 },
+  { d: [60, 12, 10, 10, 8], big: 1, K: 0, e: 20, p: 8 }, { d: [20, 13, 11, 10], L: 1, K: 0, e: 20, p: 7 }, { d: [34, 14, 14, 12, 8], sun: 14, key: "rhill", K: 0 }, { d: [31, 14, 12, 10, 8], key: "rthr", K: 0 }, { d: [28, 13, 11, 8, 8], key: "rhill", K: 0 },
+  { d: [17, 11, 9, 7], L: 1, test: 1 }, { d: [25, 14, 12, 9], key: "rthr", K: 0 }, { d: [23, 13, 11, 8], key: "rhill" }, { d: [21, 12, 9, 8], key: "rthr" },
+  { d: [13, 8, 7, 5], L: 1 }, { d: [19, 11, 8, 8], key: "rhill" }, { d: [17, 9, 8, 7], key: "rthr" }, { d: [15, 8, 7, 6], key: "rhill" }];
+// trail qui tombe à la bonne date pour la répétition (Ouest-France et calendriers, 22/12/2026 : 60 km, ≈ 1 100 à 1 200 m D+, dimanche 4 avril, à confirmer)
+const REP = { date: "2027-04-04", name: "Trail de l'Aber Wrac'h", place: "Le Folgoët" };
+const BIG = { long: 31, week: 70 };      // pour débloquer les 60 km : une longue de 31 km dans les 30 jours et une semaine à 70 km dans les 3 d'avant
 // Après le trail : deux semaines pour récupérer, puis montée vers le brevet (durée de la longue du samedi, par semaines avant ; 10 h = plafond du Plan)
 const RECOV = [{ d: [], sat: 60, rec: 1, K: 0 }, { d: [], sat: 120, rec: 1, K: 0 }];
 const BREVET = [{ sat: 0, taper: 1, K: 0 }, { sat: 150, taper: 1, K: 0 }, { sat: 420 }, { sat: 600, t: "300 km" }, { sat: 180, L: 1 }, { sat: 480, t: "200 km" }, { sat: 300 }];
 const BREVET_RUN = [7, 5];                // course d'entretien pendant la préparation du brevet (km)
 const CAP = { up: 1.1, floor: 10, vol: 1.15, volMin: 25, min: 5 };
 // Allures (min par km), mesurées sur ses courses : footing 5,5 (médiane de nov.-déc. 2026) ; longues à plus de 24 m de D+ par km en 2025 : 7,2 à 7,4.
-// La longue commence presque plate et devient vallonnée comme la course (22 m par km) entre S−15 et S−7.
-const FOOT = 5.5, LONG_P = [6, 7.2], LONG_E = [8, 22];
-const hilly = w => Math.max(0, Math.min(1, (15 - w) / 8)), longP = w => LONG_P[0] + (LONG_P[1] - LONG_P[0]) * hilly(w), longE = w => LONG_E[0] + (LONG_E[1] - LONG_E[0]) * hilly(w);
+// La longue commence presque plate et devient plus vallonnée que la course (32 m par km contre 22) entre S−15 et S−7 : les cuisses se préparent aux descentes.
+const FOOT = 5.5, LONG_P = [6, 7.4], LONG_E = [8, 32];
+const hilly = w => Math.max(0, Math.min(1, (15 - w) / 8)), rowOf = w => TRAIL[Math.min(w, TRAIL.length - 1)] || {};
+const longP = w => rowOf(w).p || LONG_P[0] + (LONG_P[1] - LONG_P[0]) * hilly(w), longE = w => rowOf(w).e || LONG_E[0] + (LONG_E[1] - LONG_E[0]) * hilly(w);
 // Points de décision avant de partir sur 112 km (sinon le 59 km du même jour)
 const GATES = [
-  { d: "2027-01-31", t: "volume", need: 34, txt: "au moins 34 km de course par semaine en moyenne depuis le 4 janvier" },
-  { d: "2027-03-28", t: "long", need: 27, txt: "une sortie d'au moins 27 km dans les 30 derniers jours" }];
+  { d: "2027-01-31", t: "volume", need: 35, txt: "au moins 35 km de course par semaine en moyenne depuis le 4 janvier" },
+  { d: "2027-03-28", t: "long", need: 31, txt: "une sortie d'au moins 31 km dans les 30 derniers jours : elle débloque les 60 km" },
+  { d: "2027-04-04", t: "long", need: 50, txt: "la répétition de 60 km, 50 au moins, sans douleur au tibia le lendemain" }];
 
 const pad = n => String(n).padStart(2, "0");
 const parse = s => { const [y, m, d] = String(s).split("-").map(Number); return new Date(y, m - 1, d); };
@@ -88,15 +95,17 @@ function raw(mon) {   // ligne du tableau qui vaut pour cette semaine : { ev, w,
 function week(mon, acts, now = Date.now()) {
   const m = monday(mon), R = raw(m); if (!R) return null;
   const cur = monday(now), prevR = +m > +cur ? raw(cur) : null;
-  const B = bounded(R.d || [], m, acts, +now, prevR), E = events(), light = !!(R.L || R.taper || R.rec), trail = R.ev === "but";
+  // répétition de 60 km : hors bornes, mais seulement si la préparation a été faite ; sinon la semaine redevient une semaine normale, bornée
+  const ref = +m > +cur ? +now : +m, open = R.big && ran(acts, ref) >= BIG.long && Math.max(...[1, 2, 3].map(i => weekKm(acts, addD(m, -7 * i)))) >= BIG.week;
+  const B = open ? { d: R.d, capped: false } : bounded(R.d || [], m, acts, +now, prevR), E = events(), light = !!(R.L || R.taper || R.rec), trail = R.ev === "but";
   const K = R.K != null ? R.K : 1, w = R.w, cyc = trail ? `Trail, S−${w}` : R.ev === "rec" ? "Récupération après le trail" : `Brevet, S−${w}`;
   const focus = trail
-    ? w === 0 ? `Semaine du ${E.but.name} : du repos, deux footings courts, du sommeil` : R.taper ? "Affûtage : le volume baisse, les jambes se rechargent" : R.L ? `Semaine allégée${R.test ? " avec test FTP" : ""} : les tendons et les os s'adaptent maintenant` : w > 8 ? "Trail : on construit le volume à pied, le vélo entretient sans choc" : "Trail : sortie longue vallonnée le samedi, vélo facile autour ; la seule séance dure est à pied"
+    ? w === 0 ? `Semaine du ${E.but.name} : du repos, deux footings courts, du sommeil` : R.taper ? "Affûtage : le volume baisse, les jambes se rechargent" : R.L ? `Semaine allégée${R.test ? " avec test FTP" : ""} : les tendons et les os s'adaptent maintenant` : open ? "Répétition générale : 60 km dimanche à l'effort de la course, le reste de la semaine très facile" : R.sun ? "Trail : longue le samedi, puis on recourt le dimanche sur jambes fatiguées, exprès" : w > 8 ? "Trail : on construit le volume à pied, le vélo entretient sans choc" : "Trail : sortie longue vallonnée le samedi, vélo facile autour ; la seule séance dure est à pied"
     : R.ev === "rec" ? "Récupération après le trail : pas de course, vélo très facile" : w === 0 ? `Semaine du ${E.brm.name.toLowerCase()} : du repos et du sommeil` : R.taper ? "Affûtage avant le brevet" : R.L ? "Semaine allégée avant la dernière montée vers le brevet" : `Brevet : ${R.t ? `sortie de ${R.t}` : `sortie longue de ${hm(R.sat)}`} le samedi`;
-  const min = B.d.map((x, i) => r5(x * (trail && w > 0 && !i ? longP(w) : FOOT))), lg = trail && w > 0 && B.d.length ? B.d[0] : null;
-  return { ev: R.ev, w, light, taper: !!R.taper, km: B.d, total: sumA(B.d), durs: min, long: lg ? min[0] : null, longKm: lg, longEl: lg ? Math.round(lg * longE(w) / 50) * 50 : null, plan: R.d || [], capped: B.capped, key: R.key || null, cyc, sat: R.sat,
+  const min = B.d.map((x, i) => r5(x * (trail && w > 0 && !i ? R.big && !open ? LONG_P[1] : longP(w) : FOOT))), lg = trail && w > 0 && B.d.length ? B.d[0] : null;
+  return { ev: R.ev, w, light, taper: !!R.taper, km: B.d, total: sumA(B.d), durs: min, long: lg ? min[0] : null, longKm: lg, longEl: lg ? Math.round(lg * longE(w) / 50) * 50 : null, plan: R.d || [], big: !!open, ...(open && ymd(addD(m, 6)) === REP.date ? { rep: REP } : {}), bigNo: !!(R.big && !open), rest: R.rest || 0, ...(R.sun && B.d[1] ? { sunKm: Math.min(R.sun, B.d[1]) } : {}), capped: B.capped, key: R.key || null, cyc, sat: R.sat,
     race: w === 0 && R.ev !== "rec" ? E[R.ev] : null,
-    ph: { wi: 0, block: 1, wk: 1, deload: light, final: false, kind: w % 2 ? 1 : 2, test: R.test ? "test" : null, focus, cyc: cyc + (R.L ? " (allégée)" : ""), K, runDay: trail && w > 0 ? 5 : null } };
+    ph: { wi: 0, block: 1, wk: 1, deload: light, final: false, kind: w % 2 ? 1 : 2, test: R.test ? "test" : null, focus, cyc: cyc + (R.L ? " (allégée)" : ""), K, runDay: trail && w > 0 ? open ? 6 : 5 : null } };
 }
 // disponibilités de la semaine : les tiennes, avec la place de la sortie longue
 function days(mon, D, W) {
@@ -106,6 +115,9 @@ function days(mon, D, W) {
     off(5); for (let d = 0; d < 5; d++) max(d, 60);
     if (on(6)) { out[6].bike = "any"; out[6].dur = Math.min(out[6].dur, W.light ? 90 : 120); }
     if (W.plan.length >= 5) { [1, 4].forEach(off); max(2, 45); max(3, 45); max(6, 90); }   // 63 km et plus à pied : le vélo se réduit à trois sorties faciles
+    if (W.big) { [3, 6].forEach(off); out.forEach((x, d) => { if (d >= 2) x.muscu = false; }); }   // semaine des 60 km : pas de vélo du jeudi au dimanche, ni jambes ni muscu dès mercredi
+    if (W.sunKm) off(6);
+    if (W.rest) for (let d = 0; d < W.rest; d++) off(d);
     if (W.w === 1) { [0, 2, 4].forEach(off); max(1, 45); max(3, 45); max(6, 60); }
     if (W.w === 0) { [0, 2, 3, 4, 6].forEach(off); max(1, 45); }
     if (W.taper) out.forEach((x, d) => { if (W.w === 0 || d >= 2) x.muscu = false; });   // plus de jambes ni de muscu tardive avant la course
@@ -122,7 +134,9 @@ function days(mon, D, W) {
 }
 // contenu de la sortie longue de trail : au cardio, jamais à l'allure de la route. tr = { km, el } de la semaine
 function longWork(w, dur, tr) {
-  const { km, el } = tr, p = dur / km;
+  const { km, el, big } = tr, p = dur / km;
+  if (big) return { ...w, title: `Répétition générale ${nf0(km)} km · ${nf0(el)} m D+`, km, steps: w.steps.map(s => ({ ...s, pace: null, plo: null, phi: null, km: s.d / 60 / p, sub: s.label === "Sortie longue" ? "marche dès que ça monte, ravito toutes les 30 min" : s.sub })),
+    goal: `${nf0(km)} km en ${hm(dur)} environ, à l'effort du jour J et pas plus vite : marche active dans toutes les montées, trot facile ailleurs. Départ tôt, sac, chaussures, bâtons et ravito de la course, 60 g de glucides par heure du début à la fin. Le but est de finir en ayant encore envie de courir. Passe près d'une gare ou de chez toi tous les 20 km : tibia au-dessus de 2/10, tu t'arrêtes.` };
   return { ...w, title: `Longue trail ${nf0(km)} km · ${nf0(el)} m D+`, km, steps: w.steps.map(s => ({ ...s, pace: null, plo: null, phi: null, km: s.d / 60 / p, sub: s.label === "Sortie longue" ? "chemins, marche dans les montées raides" : s.sub })),
     goal: `${nf0(km)} km, environ ${hm(dur)}, au cardio et pas à l'allure : zone 2 (sous 150 bpm environ), marche active dès que ça monte raide. Vise ${nf0(el)} m de D+. ${dur >= 90 ? "Sac, chaussures et ravito du jour J : 60 g de glucides par heure, à répéter chaque samedi. " : ""}Tibia au-dessus de 2/10 : tu coupes et tu rentres en marchant.` };
 }
@@ -150,26 +164,26 @@ function answer(acts, now) {
 function rows(acts, now = Date.now()) {
   const out = (acts || []).filter(a => a.t === "Ride" && a.dt <= now && a.dt >= now - 365 * DAY), big = L => L.reduce((b, a) => !b || a.m > b.m ? a : b, null);
   const b8 = big(out.filter(a => a.dt >= now - 56 * DAY)), b1 = big(out), r30 = ran(acts, now), W2 = {}; (acts || []).forEach(a => { if (isRun(a) && a.dt <= now && a.dt >= now - 730 * DAY) { const k = +monday(a.dt); W2[k] = (W2[k] || 0) + kmOf(a); } }); const best = Math.max(0, ...Object.values(W2));
-  return next(now).map(e => ({ ...e, txt: e.sport === "run" ? `${nf0(e.km)} km, ≈ ${nf0(e.el)} m D+. ${e.left > 27 ? `Le plan monte à ${nf0(sumA(TRAIL[3].d))} km par semaine, avec une longue de ${nf0(TRAIL[3].d[0])} km (≈ ${hm(r5(TRAIL[3].d[0] * longP(3)))}), trois semaines avant. ` : ""}Ta plus longue à pied des 30 derniers jours : ${r30 ? `${nf0(r30)} km` : "aucune"}${best ? ` ; ta plus grosse semaine sur deux ans : ${nf0(best)} km` : ""}.`
+  return next(now).map(e => ({ ...e, txt: e.sport === "run" ? `${nf0(e.km)} km, ≈ ${nf0(e.el)} m D+. ${e.left > 27 ? `Le plan monte à ${nf0(sumA(TRAIL[3].d))} km dans la semaine, dont ${nf0(TRAIL[3].d[0])} km le dimanche (≈ ${hm(r5(TRAIL[3].d[0] * longP(3)))}), trois semaines avant${ymd(addD(monday(parse(e.date)), -15)) === REP.date ? ` : le ${REP.name} (60 km, date à confirmer) tombe pile ce jour-là` : ""}. ` : ""}Ta plus longue à pied des 30 derniers jours : ${r30 ? `${nf0(r30)} km` : "aucune"}${best ? ` ; ta plus grosse semaine sur deux ans : ${nf0(best)} km` : ""}.`
     : `Ta plus longue sortie dehors : ${b8 ? `${nf0(b8.m / 1000)} km ces 8 semaines` : "aucune ces 8 semaines"}${b1 && (!b8 || b1.m > b8.m) ? `, ${nf0(b1.m / 1000)} km sur un an` : ""}. Montée après le trail : 200 km, puis 300 km.` }));
 }
 const text = (acts, now = Date.now()) => next(now).map(e => `${e.name} (${e.km} km${e.el ? `, ${e.el} m D+` : ""}) le ${e.date}, dans ${e.left} jours${e.id === "brm" && !e.own ? " (date provisoire)" : ""}`).join(" ; ") + `. ${answer(acts, now)}`;
 
 function card(acts, now = Date.now(), edit = false) {
   const E = events(), N = next(now); if (!N.length) return "";
-  const s0 = parse(START), n = weeksTo(s0, E.but.date) + 1, cur = monday(now), wk = Array.from({ length: Math.max(0, Math.min(n, 26)) }, (_, i) => { const m = addD(s0, 7 * i), R = raw(m); return { m, w: R.w, d: R.d || [], key: R.key, p: sumA(R.d || []), f: weekKm(acts, m), L: R.L, now: +m === +cur, race: R.w === 0 }; });
+  const s0 = parse(START), n = weeksTo(s0, E.but.date) + 1, cur = monday(now), wk = Array.from({ length: Math.max(0, Math.min(n, 26)) }, (_, i) => { const m = addD(s0, 7 * i), R = raw(m); return { m, w: R.w, d: R.d || [], key: R.key, sun: R.sun, p: sumA(R.d || []), f: weekKm(acts, m), L: R.L, now: +m === +cur, race: R.w === 0 }; });
   const max = Math.max(...wk.map(x => Math.max(x.p, x.f)), 1), G = gates(acts, now), dS = d => `${d.getDate()}/${d.getMonth() + 1}`, KN = { rhill: "côtes", rthr: "seuil", rstrides: "lignes droites" };
   const live = E.but.date >= ymd(new Date(now)) && wk.length;
   const bars = live ? `<div class="obbars" role="img" aria-label="Km de course par semaine jusqu'au trail, de ${nf0(wk[0].p)} à ${nf0(max)}">${wk.map(x => `<i class="${x.now ? "now" : ""}"><em>${nf0(x.p)}</em><span><b style="height:${x.p / max * 100}%"></b><u style="height:${Math.min(100, x.f / max * 100)}%"></u></span><small>${x.race ? "J" : `S−${x.w}`}</small></i>`).join("")}</div>
     <p class="note">Km de course par semaine : prévu en gris, fait en orange. Une semaine sur quatre est allégée ; la semaine de la course, les ${E.but.km} km sont en plus.</p>
-    <details class="pgall obweeks"><summary>Voir les ${wk.length} semaines en km</summary><div class="obtab"><table><thead><tr><th>Lundi</th><th>Total km</th><th>Longue km</th><th>D+ m</th><th>Autres km</th></tr></thead><tbody>${wk.map(x => `<tr class="${x.now ? "now" : ""}"><td>${dS(x.m)}${x.L ? " <small>allégée</small>" : ""}</td><td><b>${nf0(x.p)}</b>${x.race ? "<small>+ la course</small>" : ""}${x.f ? `<small>${nf0(x.f)} faits</small>` : ""}</td><td>${x.race ? E.but.km : `${x.d[0]}<small>≈ ${hm(r5(x.d[0] * longP(x.w)))}</small>`}</td><td>${nf0(x.race ? E.but.el : Math.round(x.d[0] * longE(x.w) / 50) * 50)}</td><td>${(x.race ? x.d : x.d.slice(1)).join(" + ")}${x.key ? `<small>dont ${KN[x.key]}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>
-    <p class="note">Durées estimées à tes allures : footing à 5:30 /km, longue de 6:00 à 7:12 /km à mesure qu'elle devient vallonnée. Le Plan réduit une semaine si tu as peu couru avant.</p></details>` : "";
+    <details class="pgall obweeks"><summary>Voir les ${wk.length} semaines en km</summary><div class="obtab"><table><thead><tr><th>Lundi</th><th>Total km</th><th>Longue km</th><th>D+ m</th><th>Autres km</th></tr></thead><tbody>${wk.map(x => `<tr class="${x.now ? "now" : ""}"><td>${dS(x.m)}${x.L ? " <small>allégée</small>" : ""}</td><td><b>${nf0(x.p)}</b>${x.race ? "<small>+ la course</small>" : ""}${x.f ? `<small>${nf0(x.f)} faits</small>` : ""}</td><td>${x.race ? E.but.km : `${x.d[0]}<small>≈ ${hm(r5(x.d[0] * longP(x.w)))}</small>`}</td><td>${nf0(x.race ? E.but.el : Math.round(x.d[0] * longE(x.w) / 50) * 50)}</td><td>${(x.race ? x.d : x.d.slice(1)).join(" + ")}${x.w === 3 ? "<small>60 le dimanche</small>" : x.sun ? `<small>dont dimanche ${x.sun}${x.key ? `, ${KN[x.key]}` : ""}</small>` : x.key ? `<small>dont ${KN[x.key]}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>
+    <p class="note">Durées estimées à tes allures : footing à 5:30 /km, longue de 6:00 à 7:24 /km à mesure qu'elle devient vallonnée, 8:00 /km pour les 60 km (marche et ravitos compris). Le Plan réduit une semaine si tu as peu couru avant.</p></details>` : "";
   const li = e => `<div class="obrow"><b>${e.name}</b><span>${dL(e.date)} ${e.date.slice(0, 4)} · J−${e.left}${e.id === "brm" && !e.own ? " · date provisoire" : ""}</span><p>${e.txt}</p></div>`;
   const gl = E.but.date >= ymd(new Date(now)) ? `<ul class="obgates">${G.map(g => `<li class="${g.past ? g.ok ? "ok" : "ko" : ""}"><b>${dL(g.d)}</b> ${g.txt}${g.v ? ` <small>(${g.t === "long" ? "ta plus longue" : "ta moyenne"} : ${nf0(g.v)} km)</small>` : ""}${g.past ? g.ok ? " ✓" : " : pas atteint, prends le 59 km" : ""}</li>`).join("")}</ul>` : "";
   const form = edit ? `<form id="obForm" class="obform">${Object.values(E).map(e => `<label>${e.name} <input type="date" name="${e.id}" value="${e.date}"></label>`).join("")}<button class="btn2 primary">Enregistrer</button><button type="button" class="btn2 ghost" id="obCancel">Annuler</button><p class="note">Brevets de 600 km repérés en Bretagne pour 2027, à vérifier auprès des clubs : Pontivy le 5 juin, Bruz et Loudéac le 12 juin, Guipavas le 26 juin.</p></form>` : `<button class="lnk" id="obEdit">Changer les dates</button>`;
   return `<section class="card span12 obj27" id="pObj"><h2>Objectifs 2027 <small>le Plan est calé dessus</small></h2>
     <p class="tdmsg">${answer(acts, now)}</p><div class="obrows">${rows(acts, now).map(li).join("")}</div>${bars}
-    ${gl ? `<p class="obt">Deux points avant de partir sur ${EVENTS.but.km} km</p>${gl}` : ""}${form}</section>`;
+    ${gl ? `<p class="obt">Trois points avant de partir sur ${EVENTS.but.km} km</p>${gl}` : ""}${form}</section>`;
 }
 // form : enregistre les dates changées ; rend un message d'erreur ou null
 function save(form) {
@@ -178,5 +192,5 @@ function save(form) {
   const o = { ...saved() }; for (const k of Object.keys(E)) if (v[k] !== E[k].date) o[k] = v[k];
   try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { return "Enregistrement impossible sur cet appareil."; } return null;
 }
-window.Objectifs = { week, days, longWork, footKm, card, rows, text, answer, next, save, _: { START, KEY, EVENTS, TRAIL, BREVET, RECOV, CAP, GATES, events, setDate, raw, bounded, gates, ran, weekKm, longP, longE, weeksTo, monday, hm } };
+window.Objectifs = { week, days, longWork, footKm, card, rows, text, answer, next, save, _: { START, KEY, EVENTS, TRAIL, BREVET, RECOV, CAP, GATES, BIG, events, setDate, raw, bounded, gates, ran, weekKm, longP, longE, weeksTo, monday, hm } };
 })();

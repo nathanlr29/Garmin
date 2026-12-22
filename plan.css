@@ -359,7 +359,7 @@ html.bm-open{overflow:hidden}
 .obj27 .obbars u{background:var(--accent)}
 .obj27 .obbars .now b{outline:2px solid var(--ink);outline-offset:-2px}
 .obj27 .obbars .now small{color:var(--ink);font-weight:700}
-@media (max-width:620px){.obj27 .obbars{gap:2px}.obj27 .obbars i:nth-child(even) small{visibility:hidden}.obj27 .obbars i:last-child small{visibility:visible}}
+@media (max-width:620px){.obj27 .obbars{gap:2px}.obj27 .obbars em{font-size:12px;letter-spacing:-.02em}.obj27 .obtab td:last-child{white-space:normal}.obj27 .obtab th,.obj27 .obtab td{padding-right:5px}.obj27 .obbars i:nth-child(even) small{visibility:hidden}.obj27 .obbars i:last-child small{visibility:visible}}
 .obj27 .obtab{overflow-x:auto}
 .obj27 .obtab table{width:100%;border-collapse:collapse;font-size:14px}
 .obj27 .obtab th{text-align:left;font-weight:600;color:var(--muted);font-size:12.5px;padding:6px 8px 6px 0}

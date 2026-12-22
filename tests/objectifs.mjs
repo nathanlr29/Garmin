@@ -17,8 +17,8 @@ const O = win.Objectifs, _ = O._, P = win.Plan, D = (y, m, d) => new Date(y, m -
 
 // ---- le tableau : progression et repères
 const T = plain(_.TRAIL); assert.equal(T.length, 16, "16 semaines, du 4 janvier à la semaine de la course"); assert.equal(_.weeksTo(D(2027, 1, 4), "2027-04-24"), 15);
-let last = [14]; for (let i = 15; i >= 1; i--) { const l = T[i].d[0], ref = Math.max(...last.slice(-4)); assert.ok(l <= Math.round(ref * 1.1), `S−${i} : longue de ${l} km pour ${ref} au plus sur 4 semaines`); last.push(l); assert.deepEqual([...T[i].d].sort((a, b) => b - a), T[i].d, "la plus longue d'abord"); }
-{ const V = T.map(w => w.d.reduce((a, b) => a + b, 0)); assert.equal(V[3], 80, "80 km la dernière semaine avant l'affûtage"); assert.equal(Math.max(...V), 80); let past = [26, 20, 33]; for (let i = 15; i >= 1; i--) { assert.ok(V[i] <= Math.max(...past.slice(-3)) * 1.15, `S−${i} : ${V[i]} km après ${past.slice(-3)}`); past.push(V[i]); } }
+let last = [14]; for (let i = 15; i >= 4; i--) { const l = T[i].d[0], ref = Math.max(...last.slice(-4)); assert.ok(l <= Math.round(ref * 1.1), `S−${i} : longue de ${l} km pour ${ref} au plus sur 4 semaines`); last.push(l); assert.deepEqual([...T[i].d].sort((a, b) => b - a), T[i].d, "la plus longue d'abord"); }
+{ const V = T.map(w => w.d.reduce((a, b) => a + b, 0)); assert.equal(V[3], 100, "100 km la dernière semaine avant l'affûtage"); assert.equal(Math.max(...V), 100); assert.equal(T[3].d[0], 60); assert.ok(T.filter(w => w.big).length === 1, "un seul saut"); let past = [26, 20, 33]; for (let i = 15; i >= 4; i--) { assert.ok(V[i] <= Math.max(...past.slice(-3)) * 1.15, `S−${i} : ${V[i]} km après ${past.slice(-3)}`); past.push(V[i]); } }
 T.forEach((w, i) => { if (w.L) assert.ok(!w.key, `S−${i} allégée : pas de séance dure`); if ([12, 8, 4].includes(i)) assert.ok(w.L); if (i < 3) assert.ok(w.taper); });
 const sum = w => w.d.reduce((a, b) => a + b, 0); assert.ok(sum(T[2]) < sum(T[3]) && sum(T[1]) < sum(T[2]) && sum(T[0]) < sum(T[1]), "affûtage");
 
@@ -28,7 +28,7 @@ clock.t = +new Date(2027, 0, 4, 9); let w = O.week(D(2027, 1, 4), [], clock.t); 
 const run = (d, h, min, n = "Footing", o = {}) => { const dt = new Date(d); dt.setHours(h, 0, 0, 0); return { id: Math.random(), t: "running", n, dt, d: `${ymd(dt)}T${pad(h)}:00:00`, mt: Math.round(min * 60), et: min * 60, m: min / 5.5 * 1000, km: min / 5.5, el: min * 2, hr: 138, te: 2.5, ...o }; };
 const base = [[14, 45], [16, 27], [17, 27], [20, 78], [22, 35], [24, 30], [26, 50], [29, 35], [31, 40]].map(([d, m]) => run(D(2026, 12, d), 12, m));
 w = O.week(D(2027, 1, 4), base, clock.t); assert.deepEqual(plain(w.km), [15, 8, 7, 6], "4 janvier avec tes courses de décembre : le tableau tel quel"); assert.equal(w.total, 36); assert.deepEqual(plain(w.durs), [90, 45, 40, 35], "15 km à 6:00, le reste à 5:30"); assert.equal(w.capped, false); assert.equal(w.ph.cyc, "Trail, S−15");
-clock.t = +new Date(2027, 2, 29, 9); w = O.week(D(2027, 3, 29), base, clock.t); assert.ok(w.longKm <= 10 && w.total <= 25 && w.capped, "arrêt de trois mois : on ne reprend pas à 80 km"); assert.equal(plain(_.bounded(T[3].d, D(2027, 3, 29), [], clock.t, null)).d.reduce((a, b) => a + b, 0) <= 25, true);
+clock.t = +new Date(2027, 2, 29, 9); w = O.week(D(2027, 3, 29), base, clock.t); assert.ok(w.longKm <= 10 && w.total <= 27 && w.capped, `${w.longKm} / ${w.total} km, arrêt de trois mois : on ne reprend pas à 100 km`); assert.equal(plain(_.bounded(T[3].d, D(2027, 3, 29), [], clock.t, null)).d.reduce((a, b) => a + b, 0) <= 27, true);
 
 // ---- dates
 assert.equal(_.setDate("brm", "2027-04-01"), false, "brevet avant le trail refusé"); assert.equal(_.setDate("but", "2026-12-31"), false); assert.equal(_.setDate("brm", "2027-13-40"), false);
@@ -45,8 +45,11 @@ for (let i = 0; i < 25; i++) { const mon = new Date(2027, 0, 4 + 7 * i); clock.t
   const c = { ...cfg, days: O.days(mon, days, o) }, W = P._eff(mon, c, { form: { ctl: 66, atl: 60, tsb: 6 }, ready: { today: 75, last: 75, avg3: 74 }, prev: { legsSun: false, musSun: null, hardSun: false }, rc: null, noRuns: true, sugRuns: true, night: null });
   const runs = W.items.filter(it => it.run), long = runs.find(it => it.run.trail), keys = W.items.filter(it => it.bike && P.TYPES[it.bike.t].hard), legs = W.items.find(it => it.muscu && it.muscu.s === "legs"), n = `${ymd(mon)} ${o.ph.cyc}`;
   assert.ok(keys.length <= (o.ph.K ?? 1), `${n} : ${keys.length} séance dure à vélo`);
-  if (o.long) { assert.ok(long, `${n} : longue placée`); assert.equal(long.day, 5, `${n} : le samedi`); assert.ok(!W.items[5].bike, `${n} : pas de vélo le samedi`); assert.ok(!legs || ![4, 5].includes(legs.day), `${n} : jambes ni la veille ni le matin de la longue`);
+  if (o.long) { assert.ok(long, `${n} : longue placée`); assert.equal(long.day, o.big ? 6 : 5, `${n} : le samedi (dimanche pour les 60 km)`); assert.ok(!W.items[5].bike, `${n} : pas de vélo le samedi`); assert.ok(!legs || ![4, 5].includes(legs.day), `${n} : jambes ni la veille ni le matin de la longue`);
     assert.ok(!W.items[6].bike || W.items[6].bike.dur <= 120, `${n} : dimanche court`); assert.equal(long.run.trail.km, o.longKm); }
+  if (o.big) { assert.ok(!runs.some(it => it.day === 4 || it.day === 5) && !W.items.slice(3).some(it => it.bike) && !W.items.slice(2).some(it => it.muscu), `${n} : trois jours légers avant les 60 km`); assert.ok(W.runPlan.notes.some(x => /Aber Wrac/.test(x))); }
+  if (o.rest) assert.ok(!runs.some(it => it.day < 2) && !W.items.slice(0, 2).some(it => it.bike), `${n} : deux jours sans rien après les 60 km`);
+  if (o.sunKm) { const s = runs.find(it => it.day === 6); assert.ok(s && s.run.km === 14 && s.run.t === "rfoot" && !W.items[6].bike, `${n} : on recourt le dimanche`); }
   if (o.race) assert.ok(W.runPlan.notes[0].includes(o.race.name), `${n} : la course est annoncée`);
   if (o.ev === "brm") assert.ok(o.total <= 12, `${n} : course d'entretien, ${o.total} km`);
   if (o.ev === "rec") assert.equal(runs.length, 0, `${n} : pas de course`);
@@ -63,9 +66,14 @@ if (process.argv.includes("-v")) console.log(log.map(l => l.join(" ")).join("\n"
 { const mon = D(2027, 3, 8), eff = (acts, at) => { S.all = acts; clock.t = at; const o = O.week(mon, acts, at); return [o, P._eff(mon, { ...cfg, days: O.days(mon, days, o) }, { form: { ctl: 66, atl: 60, tsb: 6 }, ready: { today: 75, last: 75, avg3: 74 }, prev: {}, rc: null, noRuns: true, sugRuns: true, night: null })]; }, keep = S.all, B4 = keep.filter(a => a.dt < mon);
   let [o, W] = eff([...B4, run(D(2027, 3, 8), 12, 45), run(D(2027, 3, 9), 12, 70), run(D(2027, 3, 11), 12, 55)], +new Date(2027, 2, 13, 8)); assert.equal(W.items[5].run && W.items[5].run.t, "rlong", "samedi matin après trois footings : la longue est toujours là"); assert.equal(W.items[5].run.dur, o.long);
   [o, W] = eff([...B4, run(D(2027, 3, 12), 12, 165)], +new Date(2027, 2, 13, 8)); assert.ok(!W.items.some(it => it.run && it.run.trail), "longue faite vendredi : pas une deuxième"); S.all = keep; }
-clock.t = +D(2027, 3, 29); assert.ok(log.some(l => /S−3$/.test(l[0]) && l[1].startsWith("80 km") && !l.includes("borné")), "plan suivi : 80 km avant l'affûtage, sans réduction"); const g = _.gates(S.all, clock.t); assert.ok(g.every(x => x.past && x.ok), "plan suivi : les deux points sont passés " + JSON.stringify(g.map(x => x.v)));
+// les 60 km se méritent : sans longue de 31 km ni semaine à 70, la semaine redevient normale
+{ const mon = D(2027, 3, 29), B4 = S.all.filter(a => a.dt < mon); clock.t = +mon; assert.equal(O.week(mon, B4, clock.t).big, true);
+  const w1 = O.week(mon, B4.filter(a => a.km < 30), clock.t); assert.equal(w1.big, false); assert.equal(w1.bigNo, true); assert.ok(w1.longKm <= 32, `${w1.longKm} km`); assert.ok(w1.capped);
+  const w2 = O.week(mon, B4.filter(a => a.km >= 20), clock.t); assert.equal(w2.big, false, "une grande longue mais pas de volume : non"); }
+clock.t = +D(2027, 3, 29); assert.ok(log.some(l => /S−3$/.test(l[0]) && l[1].startsWith("100 km") && !l.includes("borné")), "plan suivi : 100 km avant l'affûtage, sans réduction"); const g = _.gates(S.all, clock.t); assert.ok(g.slice(0, 2).every(x => x.past && x.ok), "plan suivi : les deux premiers points sont passés " + JSON.stringify(g.map(x => x.v)));
 assert.ok(tot >= 60);
+assert.match(O.longWork({ steps: [{ d: 28800, label: "Sortie longue" }] }, 480, { km: 60, el: 1200, big: 1 }).title, /^Répétition générale 60 km · 1\s?200 m D\+$/);
 const lw = O.longWork({ steps: [{ d: 600, label: "Échauffement", pace: 330 }, { d: 13380, label: "Sortie longue", pace: 330 }, { d: 300, label: "Retour au calme", pace: 330 }] }, 238, { km: 33, el: 750 }); assert.match(lw.title, /^Longue trail 33 km · 750 m D\+$/); assert.ok(lw.steps.every(s => s.pace === null)); assert.ok(Math.abs(lw.steps.reduce((a, s) => a + s.km, 0) - 33) < .1);
 for (let k = 4; k <= 16; k++) assert.equal(O.footKm(Math.round(k * 5.5 / 5) * 5), k, `footing de ${k} km : même nombre après arrondi de la durée`);
 clock.t = +D(2027, 1, 12); const html = O.card(S.all.filter(a => a.dt < clock.t), clock.t); assert.match(html, /Brevet de 600 km/); assert.match(html, /date provisoire/); assert.doesNotMatch(html, /undefined|NaN|null/); assert.match(O.card([], clock.t, true), /name="brm" value="2027-06-26"/);
-console.log(`ok objectifs : 80 km avant l'affûtage, progression ≤ 10 %, bornes, dates, 25 semaines rejouées dans le Plan (${tot} courses), points de décision, carte`);
+console.log(`ok objectifs : 100 km et 60 en une sortie avant l'affûtage, progression ≤ 10 %, bornes, dates, 25 semaines rejouées dans le Plan (${tot} courses), points de décision, carte`);

@@ -406,7 +406,7 @@ const RPE_RUN = { trot: "2/10, très facile", easy: "3-4/10, tu peux parler", lo
 const RZ = [[.78, "#8e8e93"], [.88, "#2e8bff"], [.95, "#3fbf5f"], [1.02, "#ffc21a"], [99, "#ff6a2a"]];   // couleurs des zones d'allure (comme RUN_ZONES de bilan.js)
 const RUN_OWN_DURS = [20, 30, 40, 45, 50, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300];
 // course réglée à la main (planOv), validée : toute durée par pas de 5 min de 20 à 150 (les durées générées, 35 ou 55 min, ne sont pas dans la liste du menu)
-const RUN_OWN = r => !!(r && TYPES[r.t] && TYPES[r.t].sport === "run" && Number.isInteger(r.dur) && r.dur >= 20 && r.dur <= 300 && r.dur % 5 === 0);
+const RUN_OWN = r => !!(r && TYPES[r.t] && TYPES[r.t].sport === "run" && Number.isInteger(r.dur) && r.dur >= 20 && r.dur <= 600 && r.dur % 5 === 0);
 const runMinTotal = n => RUN_MIN * (n >= 2 ? 2 : 1);
 const runTss = (t, dur) => Math.round(dur / 60 * RUN_IF[t] ** 2 * 100);
 const fmtPace = s => { const r = Math.round(s); return `${Math.floor(r / 60)}:${pad(r % 60)}`; };
@@ -745,9 +745,15 @@ function runPlan(out, ctx) {
   // plan 2027 : la sortie longue à pied d'abord, le samedi, sinon le dimanche puis vendredi ; jamais un jour de séance dure à vélo ni un matin de forme basse
   if (longLeft) {
     const g = out.isCur ? runGate(ctx) : { hard: false }, from0 = td < 0 ? 0 : td + (now.getHours() >= 18 ? 1 : 0);
-    const free0 = [5, 6, 4].filter(d => d >= from0 && !(ov[d] && ov[d].run === 0) && !nmRun(items[d]) && !F[d].runs.length && !(d === td && g.hard) && !(items[d].bike && items[d].bike.st !== "missed" && (TYPES[items[d].bike.t].hard || items[d].bike.t.startsWith("test") || isLong(items[d].bike.t))));
-    if (free0.length) { const d = free0[0]; items[d].run = { t: "rlong", dur: O.long, st: "plan", sug: 1, trail: { km: O.longKm, el: O.longEl }, slot: items[d].bike ? "add" : "alt" }; }
+    const free0 = (O.big ? [6, 5] : [5, 6, 4]).filter(d => d >= from0 && !(ov[d] && ov[d].run === 0) && !nmRun(items[d]) && !F[d].runs.length && !(d === td && g.hard) && !(items[d].bike && items[d].bike.st !== "missed" && (TYPES[items[d].bike.t].hard || items[d].bike.t.startsWith("test") || isLong(items[d].bike.t))));
+    if (free0.length) { const d = free0[0]; items[d].run = { t: "rlong", dur: O.long, st: "plan", sug: 1, trail: { km: O.longKm, el: O.longEl, ...(O.big ? { big: 1 } : {}) }, slot: items[d].bike ? "add" : "alt" }; }
     else if (from0 <= 6) notes.push(`Sortie longue de ${O.longKm} km sans place d'ici dimanche : elle saute, sans rattrapage la semaine suivante.`);
+  }
+  // enchaînement : après la longue du samedi, on recourt le dimanche sur jambes fatiguées (une semaine du plan 2027)
+  if (O && O.sunKm && td <= 6) {
+    const m = Math.round(O.sunKm * 5.5 / 5) * 5, i = left.indexOf(m), sat = (nmRun(items[5]) && items[5].run.trail) || F[5].runs.some(isLg), g = td === 6 && runGate(ctx).hard;
+    if (i >= 0 && sat && !g && !F[6].runs.length && !nmRun(items[6]) && !(ov[6] && ov[6].run === 0)) { left.splice(i, 1); items[6].run = { t: "rfoot", dur: m, km: O.sunKm, st: "plan", sug: 1, slot: items[6].bike ? "add" : "alt" };
+      notes.push(`Dimanche : ${O.sunKm} km faciles à la suite de la longue, pour t'habituer à courir fatigué. Tibia sensible au réveil : 1 h 30 de vélo à la place.`); }
   }
   // drapeaux de chaque jour (-1 = dimanche d'avant, 7 = lundi suivant)
   const P = ctx.prev || {}, nm = x => x && x.st !== "missed", sunK = ymd(addDays(mon, -1)), sunA = acts.filter(a => a.d.slice(0, 10) === sunK);
@@ -766,7 +772,7 @@ function runPlan(out, ctx) {
   const hard = d => { const x = f[d]; return !!(x.hardBike || x.big || x.legs || x.rest || x.hardR); };
   const gate = out.isCur ? runGate(ctx) : { hard: false, rest: false, why: "" };
   const from = td < 0 ? 0 : td + (now.getHours() >= 20 ? 1 : 0);
-  const free = []; for (let d = from; d < 7; d++) if (!(ov[d] && ov[d].run === 0) && !f[d].run && !(d === td && gate.rest)) free.push(d);
+  const free = []; for (let d = from; d < 7; d++) if (!(ov[d] && ov[d].run === 0) && !f[d].run && !(d === td && gate.rest) && !(O && O.rest && d < O.rest) && !(O && O.big && d >= 4)) free.push(d);   // plan 2027 : rien juste après les 60 km, ni la veille
   // séance clé : jours possibles, et « idéal » = pas de séance dure du vélo la veille ni de jour dur le lendemain
   const okKey = (d, light) => !hard(d) && !f[d - 1].big && !f[d - 1].legs && !f[d - 1].hardR && (light || !f[d - 1].rest) && !(d === td && gate.hard);
   const ideal = d => !f[d - 1].hardBike && !hard(d + 1);
@@ -809,6 +815,9 @@ function runPlan(out, ctx) {
   if (wantKey && kd == null) notes.push(free.length ? "Plus de jour possible pour la séance clé d'ici dimanche sans enchaîner avec une séance dure : elle saute cette semaine." : "Plus de jour pour la séance clé cette semaine.");
   if (unplaced.length) notes.push(`${unplaced.length > 1 ? `${unplaced.length} sorties` : "Une sortie"} de ${unplaced.join(", ")} min sans place d'ici dimanche${split ? " (pas deux jours de course de suite en début de reprise)" : ""} : ${unplaced.length > 1 ? "elles sautent" : "elle saute"}, sans rattrapage.`);
   if (O && O.race) notes.unshift(`${DAYN[(new Date(O.race.date + "T12:00:00").getDay() + 6) % 7]} : ${O.race.name}, ${O.race.km} km. Rien d'autre ne compte cette semaine.`);
+  if (O && O.big) notes.push(O.rep ? `Les 60 km : ${O.rep.name} (${O.rep.place}) est annoncé dimanche, date et distance à confirmer auprès de l'organisateur. Balisage, ravitos et peloton : l'idéal pour répéter.` : "Les 60 km : un trail organisé, ou une boucle qui repasse chez toi tous les 20 km.");
+  if (O && O.bigNo) notes.push("Pas de 60 km cette semaine : il fallait une longue de 31 km ce mois-ci et une semaine à 70 km. Longue normale à la place, et le 59 km en avril.");
+  if (O && O.rest && td < O.rest) notes.push("Pas de course lundi ni mardi : tu récupères de ta grosse semaine.");
   if (O && O.capped) notes.push("Km ramenés à ce que tu as couru récemment : longue à 10 % au plus au-dessus de ta plus longue des 30 derniers jours, volume à 15 % au plus au-dessus de ta meilleure des 3 dernières semaines.");
   const cat = d => ideal(d) ? 0 : 1;
   out.runPlan = { L, k: L ? L.k : null, O, T: durs.reduce((a, x) => a + x, 0) + (kDur || 0), doneMin: Math.round(doneMin), doneKm: Math.round(doneKm), doneN, gate, todayWhy, todayNo, notes, unplaced, split,
