@@ -349,12 +349,25 @@ html.bm-open{overflow:hidden}
 .obj27 .obrow b{display:block;font-size:16px}
 .obj27 .obrow span{font-size:13px;color:var(--muted)}
 .obj27 .obrow p{margin:6px 0 0;font-size:14px;line-height:1.45}
-.obj27 .obbars{display:flex;align-items:flex-end;gap:4px;height:96px;margin-top:16px;border-bottom:1px solid var(--line)}
-.obj27 .obbars i{position:relative;flex:1;height:100%;display:block}
+.obj27 .obbars{display:flex;gap:4px;height:140px;margin-top:16px}
+.obj27 .obbars i{flex:1;min-width:0;display:flex;flex-direction:column;font-style:normal;text-align:center}
+.obj27 .obbars em{font:700 14px/1.3 var(--font-num);font-style:normal;color:var(--ink)}
+.obj27 .obbars span{position:relative;flex:1;border-bottom:1px solid var(--line)}
+.obj27 .obbars small{font-size:11px;color:var(--muted);white-space:nowrap;margin-top:3px;overflow:visible}
 .obj27 .obbars b,.obj27 .obbars u{position:absolute;left:0;right:0;bottom:0;border-radius:3px 3px 0 0}
 .obj27 .obbars b{background:var(--line)}
 .obj27 .obbars u{background:var(--accent)}
 .obj27 .obbars .now b{outline:2px solid var(--ink);outline-offset:-2px}
+.obj27 .obbars .now small{color:var(--ink);font-weight:700}
+@media (max-width:620px){.obj27 .obbars{gap:2px}.obj27 .obbars i:nth-child(even) small{visibility:hidden}.obj27 .obbars i:last-child small{visibility:visible}}
+.obj27 .obtab{overflow-x:auto}
+.obj27 .obtab table{width:100%;border-collapse:collapse;font-size:14px}
+.obj27 .obtab th{text-align:left;font-weight:600;color:var(--muted);font-size:12.5px;padding:6px 8px 6px 0}
+.obj27 .obtab th,.obj27 .obtab td{text-align:right;white-space:nowrap}
+.obj27 .obtab th:first-child,.obj27 .obtab td:first-child{text-align:left}
+.obj27 .obtab td{padding:7px 8px 7px 0;border-top:1px solid var(--line);vertical-align:top}
+.obj27 .obtab td small{display:block;color:var(--muted);font-size:12px}
+.obj27 .obtab .now td{background:var(--accent-soft)}
 .obj27 .obt{font-weight:600;margin:16px 0 4px}
 .obj27 .obgates{margin:0 0 12px;padding-left:18px;font-size:14px;line-height:1.6}
 .obj27 .obgates .ok{color:var(--good)}

@@ -731,13 +731,14 @@ function runPlan(out, ctx) {
     else kDur = want; }
   // ce qui est fait ou déjà prévu à la main : une course qui ressemble à la séance clé la compte, les autres comptent les sorties les plus proches
   // la longue de trail n'est comptée que par une vraie longue (75 % de sa durée au moins) : un footing de 55 min ne la remplace pas
-  const longLeft = O && O.long ? !F.some((f, d) => d <= td && f.runs.some(a => a.mt / 60 >= .75 * O.long)) : false; let longSkip = O && O.long ? 1 : 0;
+  const isLg = a => !!(O && O.long) && a.m / 1000 >= .75 * O.longKm;
+  const longLeft = O && O.long ? !F.some((f, d) => d <= td && f.runs.some(a => isLg(a))) : false; let longSkip = O && O.long ? 1 : 0;
   const left = durs.filter(x => !(longSkip && x === O.long && longSkip--)), take = m => { if (!left.length) return; let bi = 0; left.forEach((x, i) => { if (Math.abs(x - m) < Math.abs(left[bi] - m)) bi = i; }); left.splice(bi, 1); };
   const e = key ? keyLog().find(x => x.w === ymd(mon)) : null, eD = e ? dayIndex(parseYmd(e.d), mon) : null;
-  let keyAct = null, keyOwn = null, doneMin = 0, doneN = 0;
-  for (let d = 0; d <= Math.min(td, 6); d++) F[d].runs.forEach(a => { doneMin += a.mt / 60; doneN++;
+  let keyAct = null, keyOwn = null, doneMin = 0, doneN = 0, doneKm = 0;
+  for (let d = 0; d <= Math.min(td, 6); d++) F[d].runs.forEach(a => { doneMin += a.mt / 60; doneKm += a.m / 1000 || 0; doneN++;
     const isK = eD != null ? d === eD : RUN_KEY_RE.test(a.n || "") || fastRun(a, pace);
-    if (key && !keyAct && isK && !(O && O.long && a.mt / 60 >= .75 * O.long)) keyAct = { d, a }; else if (!(O && O.long && a.mt / 60 >= .75 * O.long)) take(a.mt / 60); });
+    if (key && !keyAct && isK && !isLg(a)) keyAct = { d, a }; else if (!isLg(a)) take(a.mt / 60); });
   items.forEach(it => { const r = it.run; if (!r || r.st !== "plan" || it.day < Math.max(td, 0)) return;
     if (key && !e && !keyAct && !keyOwn && Seances.KEY.has(r.t)) keyOwn = it; else take(r.dur); });
   const wantKey = !!key && !e && !keyAct && !keyOwn;
@@ -745,8 +746,8 @@ function runPlan(out, ctx) {
   if (longLeft) {
     const g = out.isCur ? runGate(ctx) : { hard: false }, from0 = td < 0 ? 0 : td + (now.getHours() >= 18 ? 1 : 0);
     const free0 = [5, 6, 4].filter(d => d >= from0 && !(ov[d] && ov[d].run === 0) && !nmRun(items[d]) && !F[d].runs.length && !(d === td && g.hard) && !(items[d].bike && items[d].bike.st !== "missed" && (TYPES[items[d].bike.t].hard || items[d].bike.t.startsWith("test") || isLong(items[d].bike.t))));
-    if (free0.length) { const d = free0[0]; items[d].run = { t: "rlong", dur: O.long, st: "plan", sug: 1, trail: 1, slot: items[d].bike ? "add" : "alt" }; }
-    else if (from0 <= 6) notes.push(`Sortie longue de ${fmtMin(O.long)} sans place d'ici dimanche : elle saute, sans rattrapage la semaine suivante.`);
+    if (free0.length) { const d = free0[0]; items[d].run = { t: "rlong", dur: O.long, st: "plan", sug: 1, trail: { km: O.longKm, el: O.longEl }, slot: items[d].bike ? "add" : "alt" }; }
+    else if (from0 <= 6) notes.push(`Sortie longue de ${O.longKm} km sans place d'ici dimanche : elle saute, sans rattrapage la semaine suivante.`);
   }
   // drapeaux de chaque jour (-1 = dimanche d'avant, 7 = lundi suivant)
   const P = ctx.prev || {}, nm = x => x && x.st !== "missed", sunK = ymd(addDays(mon, -1)), sunA = acts.filter(a => a.d.slice(0, 10) === sunK);
@@ -795,7 +796,7 @@ function runPlan(out, ctx) {
     if (kd != null) put(kd, kt, kDur, { key: 1, ...(kt === key && k != null ? { k } : {}), ...(light || ideal(kd) ? {} : { loose: 1 }) });
     // durées : les plus longues sur les jours sans vélo, puis le week-end
     const room = d => (eve(d) ? -6 : 0) + (O && O.long >= 150 && d === 0 ? -3 : 0) + (f[d].bike ? 0 : 2) + (d >= 5 ? 1 : 0) - 4 * tired(d);
-    best.ds.slice().sort((a, b) => room(b) - room(a) || a - b).forEach((d, i) => put(d, "rfoot", left[i])); }
+    best.ds.slice().sort((a, b) => room(b) - room(a) || a - b).forEach((d, i) => put(d, "rfoot", left[i], O ? { km: Objectifs.footKm(left[i]) } : {})); }
   const placed = best ? best.ds.length : 0, unplaced = left.slice(placed);
   // pourquoi pas aujourd'hui, pourquoi moins de sorties
   let todayWhy = "", todayNo = "";
@@ -808,9 +809,9 @@ function runPlan(out, ctx) {
   if (wantKey && kd == null) notes.push(free.length ? "Plus de jour possible pour la séance clé d'ici dimanche sans enchaîner avec une séance dure : elle saute cette semaine." : "Plus de jour pour la séance clé cette semaine.");
   if (unplaced.length) notes.push(`${unplaced.length > 1 ? `${unplaced.length} sorties` : "Une sortie"} de ${unplaced.join(", ")} min sans place d'ici dimanche${split ? " (pas deux jours de course de suite en début de reprise)" : ""} : ${unplaced.length > 1 ? "elles sautent" : "elle saute"}, sans rattrapage.`);
   if (O && O.race) notes.unshift(`${DAYN[(new Date(O.race.date + "T12:00:00").getDay() + 6) % 7]} : ${O.race.name}, ${O.race.km} km. Rien d'autre ne compte cette semaine.`);
-  if (O && O.capped) notes.push("Durées ramenées à ce que tu as couru récemment : pas plus de 10 % au-dessus de ta plus longue sortie des 30 derniers jours.");
+  if (O && O.capped) notes.push("Km ramenés à ce que tu as couru récemment : longue à 10 % au plus au-dessus de ta plus longue des 30 derniers jours, volume à 15 % au plus au-dessus de ta meilleure des 3 dernières semaines.");
   const cat = d => ideal(d) ? 0 : 1;
-  out.runPlan = { L, k: L ? L.k : null, O, T: durs.reduce((a, x) => a + x, 0) + (kDur || 0), doneMin: Math.round(doneMin), doneN, gate, todayWhy, todayNo, notes, unplaced, split,
+  out.runPlan = { L, k: L ? L.k : null, O, T: durs.reduce((a, x) => a + x, 0) + (kDur || 0), doneMin: Math.round(doneMin), doneKm: Math.round(doneKm), doneN, gate, todayWhy, todayNo, notes, unplaced, split,
     hd: [0, 1, 2, 3, 4, 5, 6].filter(hard), skipped,
     key: key ? { t: kt || key, base: key, k, dur: kDur, d: kd, light, down, days: kd != null ? [kd].concat(kc.filter(d => d > kd && cat(d) <= cat(kd))) : [], loose: kd != null && !light && !ideal(kd),
       done: e ? { d: e.d, ok: e.ok, t: e.t } : null, act: keyAct, own: keyOwn ? keyOwn.day : null } : null };
@@ -1264,7 +1265,7 @@ function renderDay(W, ready) {
   if (W.td < 0 || W.td > 6) return "";
   const it = W.items[W.td], b = it.bike, r = ready.today;
   const morning = it.muscu ? muscuChip(it, W) : it.muscuExtra ? `<span class="mchip done"><b>✓ Muscu</b><small>en plus</small></span>` : muscuAdd(W, it) || `<span class="dnone">Pas de muscu</span>`;
-  const rn = it.run, runBtn = rn ? `<button class="dbk" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}"><span class="badge">${TYPES[rn.t].l}</span><span class="dbt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${fmtMin(rn.dur)}${rn.sug ? " · quand tu veux" : ""}${rn.cool ? " · très facile" : ""} · ≈ ${nf(rn.w.km, 1)} km · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
+  const rn = it.run, runBtn = rn ? `<button class="dbk" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}"><span class="badge">${TYPES[rn.t].l}</span><span class="dbt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${nf(rn.w.km, rn.km || rn.trail ? 0 : 1)} km · ${rn.km || rn.trail ? "≈ " : ""}${fmtMin(rn.dur)}${rn.sug ? " · quand tu veux" : ""}${rn.cool ? " · très facile" : ""} · ≈ ${nf(rn.w.km, 1)} km · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
   const evening = b ? `<button class="dbk" data-open="${ymd(it.date)}" style="--tc:${TYPES[b.t].c}"><span class="badge">${TYPES[b.t].l}</span><span class="dbt">${esc(b.w.title)}</span><small>${b.st === "done" ? doneSummary(b.acts) : `${fmtMin(b.dur)} · ${placeL(b.place)} · ≈ ${b.w.tss} de charge`}</small>${bikeStatus(b)}</button>`
     : rn && rn.slot === "alt" && !rn.sug ? runBtn : it.extra.length ? `<span class="dnone">Repos prévu · ${it.extra.length} sortie faite</span>` : `<span class="dnone">Repos vélo</span>`;
   const undoN = (store2.get("planUndo:" + ymd(W.mon)) || []).length;
@@ -1320,7 +1321,7 @@ function runAnswer(W) {
   if (cur) {
     const ran = W.items[W.td].extra.some(a => Charge.RUN_TYPES.has(a.t)) || (tr && tr.st === "done");
     if (ran) out.push("Aujourd'hui : course faite ✓.");
-    else if (tr && tr.sug) out.push(`Aujourd'hui : ${tr.key ? `séance clé, ${esc(tr.w.title)}` : `footing de ${fmtMin(tr.dur)}, quand tu veux${R.todayWhy ? `, mais ${R.todayNo} (${esc(R.todayWhy)})` : ""}`}.`);
+    else if (tr && tr.sug) out.push(`Aujourd'hui : ${tr.key ? `séance clé, ${esc(tr.w.title)}` : `footing de ${tr.km ? `${tr.km} km (≈ ${fmtMin(tr.dur)})` : fmtMin(tr.dur)}, quand tu veux${R.todayWhy ? `, mais ${R.todayNo} (${esc(R.todayWhy)})` : ""}`}.`);
     else if (tr) out.push(`Aujourd'hui : ${esc(tr.w.title)}, ta course prévue.`);
     else if (R.todayWhy) out.push(`Aujourd'hui : ${R.todayNo} (${esc(R.todayWhy)}).`);
     else if (!W.items[W.td].run) out.push("Aujourd'hui : pas de course prévue.");
@@ -1330,10 +1331,10 @@ function runAnswer(W) {
   else if (K && K.own != null) out.push(`Séance clé : ta course de ${dl(K.own)} en tient lieu.`);
   // autres courses à venir : footings proposés et courses fixées à la main
   const foot = W.items.filter(it => it.run && it.run.st === "plan" && !it.run.key && it !== t && (!cur || it.day > W.td));
-  if (foot.length) out.push(`${foot.every(it => it.run.sug && it.run.t === "rfoot") ? "Footings" : "Courses"} : ${foot.map(it => `${when(it.day)} ${it.run.t === "rfoot" ? `${it.run.dur} min` : esc(it.run.w.title)}${it.run.sug ? "" : " (fixée)"}`).join(", ")}.`);
+  if (foot.length) out.push(`${foot.every(it => it.run.sug && it.run.t === "rfoot") ? "Footings" : "Courses"} : ${foot.map(it => `${when(it.day)} ${it.run.t === "rfoot" ? it.run.km ? `${it.run.km} km` : `${it.run.dur} min` : esc(it.run.w.title)}${it.run.sug ? "" : " (fixée)"}`).join(", ")}.`);
   if (!out.length) out.push(W.isCur && R.doneN ? "Rien d'autre à faire cette semaine." : "Pas de course à proposer cette semaine.");
   const head = R.O ? R.O.ph.cyc : R.L ? `Palier ${R.L.k + 1} sur ${R.L.of} de ta reprise${R.L.light ? ", semaine allégée" : ""}` : "Entretien";
-  out.push(`${head} : ${fmtMin(R.T)} de course${W.isCur ? R.doneN ? `, ${fmtMin(R.doneMin)} faits` : ", rien de fait encore" : ""}.`);
+  out.push(R.O ? `${head} : ${R.O.total ? `${R.O.total} km (≈ ${fmtMin(R.T)}) de course${W.isCur ? R.doneN ? `, ${R.doneKm} km faits` : ", rien de fait encore" : ""}` : "pas de course"}.` : `${head} : ${fmtMin(R.T)} de course (≈ ${Math.round(R.T / 5.5)} km)${W.isCur ? R.doneN ? `, ${fmtMin(R.doneMin)} faits` : ", rien de fait encore" : ""}.`);
   return out.join(" ");
 }
 // mode : "all" (Synthèse : vélo, course et muscu), "bike" (sans aucune course), "run" (course seule)
@@ -1342,7 +1343,7 @@ function weekRow(W, it, prof, mode = "all") {
   const bikeH = b ? `<button class="wsess" data-open="${ymd(it.date)}" style="--tc:${TYPES[b.t].c}" aria-expanded="${open}"><span class="badge">${TYPES[b.t].l}</span><span class="wt">${esc(b.w.title)}</span><small>${b.st === "done" ? doneSummary(b.acts) : `${fmtMin(b.dur)} · ${placeL(b.place)} · ≈ ${b.w.tss} de charge`}</small>${bikeStatus(b)}</button>` : "";
   const extra = it.extra.filter(a => mode === "all" || (mode === "run") === Charge.RUN_TYPES.has(a.t)).map(a => `<button class="wextra" data-bilan="${a.id}"><span>+ ${esc(a.n)}</span><small>${Charge.RUN_TYPES.has(a.t) ? runDone([a]) : doneSummary([a])} · bilan</small></button>`).join("");
   const rn = mode !== "bike" ? it.run : null, openR = !!PS.open[ymd(it.date) + ":r"];
-  const runH = rn ? `<button class="wsess" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}" aria-expanded="${openR}"><span class="badge">${TYPES[rn.t].l}</span><span class="wt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${fmtMin(rn.dur)} · ${rn.sug ? "quand tu veux dans la journée" : rn.slot === "add" ? "midi" : "soir"}${rn.cool ? " · très facile" : ""} · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
+  const runH = rn ? `<button class="wsess" data-open="${ymd(it.date)}:r" style="--tc:${TYPES[rn.t].c}" aria-expanded="${openR}"><span class="badge">${TYPES[rn.t].l}</span><span class="wt">${esc(rn.w.title)}</span><small>${rn.st === "done" ? runDone(rn.acts) : `${nf(rn.w.km, rn.km || rn.trail ? 0 : 1)} km · ${rn.km || rn.trail ? "≈ " : ""}${fmtMin(rn.dur)} · ${rn.sug ? "quand tu veux dans la journée" : rn.slot === "add" ? "midi" : "soir"}${rn.cool ? " · très facile" : ""} · ≈ ${rn.w.tss} de charge`}</small>${runStatus(rn)}</button>` : "";
   const back = mode !== "bike" && it.runOff && editable(W, it) ? `<button class="wadd" data-ovrback="${ymd(it.date)}" title="Le Plan peut de nouveau y proposer une course">Rendre ce jour au plan</button>` : "";
   return `<div class="wrow${now ? " now" : ""}${past ? " past" : ""}"><div class="wday"><b>${DAYN[it.day].slice(0, 3)}</b><span>${it.date.getDate()} ${it.date.toLocaleDateString("fr-FR", { month: "short" })}</span></div>
     ${mode === "run" ? "" : `<div class="wmus">${it.muscu ? muscuChip(it, W) : it.muscuExtra ? `<span class="mchip done"><b>✓ Muscu</b><small>en plus</small></span>` : it.mnone ? muscuAdd(W, it) : ""}</div>`}
@@ -1464,7 +1465,7 @@ function withWorkouts(W) {
   const thr = W.items.some(it => it.run) ? Charge.params().runPace : null, RK = thr ? runKeyCtx() : {};
   W.items.forEach(it => { if (it.bike) { it.bike.w = build(it.bike.t, it.bike.dur, { ...W.ph, date: it.date, k: it.bike.k, wu: it.bike.wu });
       if (it.bike.rest) it.bike.w = { ...it.bike.w, title: "Repos (ou 45 min très faciles)", goal: "Lendemain de grosse journée : repos. Si tu as vraiment envie de rouler, 45 min très faciles, sans forcer, puis récupère (sommeil, glucides, protéines)." }; }
-    if (it.run) it.run.w = (w => it.run.trail && it.run.t === "rlong" ? Objectifs.longWork(w, it.run.dur) : w)(buildRun(it.run.t, it.run.dur, thr, { ...RK, ...(it.run.flat ? { flat: 1 } : {}), k: LAD(it.run.t) ? (Number.isInteger(it.run.k) && it.run.k < LAD(it.run.t).length ? it.run.k : palFor(it.run.t, it.date)) : null })); });
+    if (it.run) it.run.w = (w => it.run.trail && it.run.t === "rlong" ? Objectifs.longWork(w, it.run.dur, it.run.trail) : it.run.km && it.run.t === "rfoot" ? { ...w, km: it.run.km, title: `Footing ${it.run.km} km` } : w)(buildRun(it.run.t, it.run.dur, thr, { ...RK, ...(it.run.flat ? { flat: 1 } : {}), k: LAD(it.run.t) ? (Number.isInteger(it.run.k) && it.run.k < LAD(it.run.t).length ? it.run.k : palFor(it.run.t, it.date)) : null })); });
   return W;
 }
 // Proposition de séances fondatrices (page de conception, privée) : lien seulement, rien n'est appliqué au plan
